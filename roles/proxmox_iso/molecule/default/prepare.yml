@@ -1,0 +1,56 @@
+---
+# Die Container laufen als root, daher ohne become (die Debian-Images enthalten kein sudo)
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  tasks:
+    # Die Debian-Images enthalten weder Python noch CA-Zertifikate (für HTTPS-Downloads nötig)
+    - name: Install Python and CA certificates
+      ansible.builtin.raw: >-
+        if command -v python3 >/dev/null && [ -f /etc/ssl/certs/ca-certificates.crt ]; then
+          echo UNCHANGED;
+        else
+          apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3 ca-certificates;
+        fi
+      register: _result_bootstrap
+      changed_when: "'UNCHANGED' not in _result_bootstrap.stdout"
+
+    - name: Gather facts
+      ansible.builtin.setup:
+
+    # PVE 8 braucht bookworm, PVE 9 trixie – ein falsches Image würde die falsche Assistant-Version testen
+    - name: Check Debian release of the build container
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Debian'
+          - ansible_facts.distribution_release == _molecule_debian_release
+        fail_msg: >-
+          {{ inventory_hostname }} benötigt Debian {{ _molecule_debian_release }},
+          gefunden wurde {{ ansible_facts.distribution }} {{ ansible_facts.distribution_release }}.
+        quiet: true
+
+    - name: Download Proxmox archive keyring
+      ansible.builtin.get_url:
+        url: "{{ _molecule_proxmox_keyring_url }}"
+        dest: /usr/share/keyrings/proxmox-archive-keyring.gpg
+        checksum: "{{ _molecule_proxmox_keyring_checksum }}"
+        mode: "0644"
+
+    - name: Add Proxmox VE no-subscription repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/pve-no-subscription.sources
+        content: |
+          Types: deb
+          URIs: https://download.proxmox.com/debian/pve
+          Suites: {{ _molecule_debian_release }}
+          Components: pve-no-subscription
+          Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+        mode: "0644"
+
+    - name: Install ISO build tools
+      ansible.builtin.apt:
+        name:
+          - proxmox-auto-install-assistant
+          - xorriso
+        update_cache: true
+        install_recommends: false

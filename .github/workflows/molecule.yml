@@ -1,0 +1,61 @@
+env:
+  NAMESPACE: it4smart
+  COLLECTION_NAME: infrastructure
+
+name: Molecule
+on:
+  push:
+    paths:
+      - roles/proxmox_iso/**
+      - .devcontainer/files/requirements*.txt
+      - .github/workflows/molecule.yml
+  pull_request:
+    paths:
+      - roles/proxmox_iso/**
+      - .devcontainer/files/requirements*.txt
+      - .github/workflows/molecule.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  proxmox_iso:
+    name: proxmox_iso (${{ matrix.platform }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - pve8.molecule.test
+          - pve9.molecule.test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ansible_collections/${{ env.NAMESPACE }}/${{ env.COLLECTION_NAME }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r .devcontainer/files/requirements-dev.txt
+        working-directory: ./ansible_collections/${{ env.NAMESPACE }}/${{ env.COLLECTION_NAME }}
+
+      # Jede Plattform läuft in einem eigenen Job, damit Download und Build parallel laufen
+      # und jeder Runner nur ein Original- und ein Custom-ISO (ca. 3-4 GB) speichern muss
+      - name: Run Molecule
+        run: molecule test --platform-name ${{ matrix.platform }}
+        working-directory: ./ansible_collections/${{ env.NAMESPACE }}/${{ env.COLLECTION_NAME }}/roles/proxmox_iso
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'

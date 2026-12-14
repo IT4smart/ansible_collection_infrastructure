@@ -21,7 +21,7 @@
       (Präfixlänge 1-32), proxmox_iso_management_gateway, proxmox_iso_management_dns und
       proxmox_iso_management_mac_address (siehe defaults/main.yml).
     quiet: true
-  delegate_to: localhost
+  delegate_to: "{{ proxmox_iso_build_host }}"
 
 - name: Download ISO
   ansible.builtin.get_url:
@@ -29,7 +29,7 @@
     dest: /tmp/proxmox-ve.iso
     checksum: "{{ proxmox_iso_sha256 }}"
     mode: "0644"
-  delegate_to: localhost
+  delegate_to: "{{ proxmox_iso_build_host }}"
 
 # Enthält das Root-Passwort, daher nur für den Besitzer lesbar
 - name: Generate proxmox answer file
@@ -38,13 +38,13 @@
     dest: /tmp/answer.toml
     mode: "0600"
   no_log: true
-  delegate_to: localhost
+  delegate_to: "{{ proxmox_iso_build_host }}"
 
 - name: Validate answer file
   ansible.builtin.command: proxmox-auto-install-assistant validate-answer /tmp/answer.toml
   register: _result_validate_answer
   changed_when: false
-  delegate_to: localhost
+  delegate_to: "{{ proxmox_iso_build_host }}"
 
 # prepare-iso erzeugt das ISO bei jedem Lauf neu
 - name: Build ISO
@@ -52,4 +52,4 @@
   args:
     chdir: /tmp
   changed_when: true
-  delegate_to: localhost
+  delegate_to: "{{ proxmox_iso_build_host }}"

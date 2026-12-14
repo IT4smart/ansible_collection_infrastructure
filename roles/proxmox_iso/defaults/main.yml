@@ -1,6 +1,9 @@
 proxmox_iso_version: 8.2-1
 proxmox_iso_sha256: sha256:d99d182a0df4ba94c27668d3e33d14cc286d775a7bdf571a86c24ea522009e93
 
+# Host, auf dem das ISO gebaut wird (benötigt proxmox-auto-install-assistant und xorriso)
+proxmox_iso_build_host: localhost
+
 # Öffentliche SSH-Schlüssel für root, z. B. ["ssh-ed25519 AAAA... ansible"]. Leer = kein Schlüssel.
 proxmox_iso_root_ssh_keys: []
 

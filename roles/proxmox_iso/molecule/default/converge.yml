@@ -1,0 +1,21 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: false
+  vars:
+    # Der Test-Container ist selbst der Build-Host
+    proxmox_iso_build_host: "{{ inventory_hostname }}"
+    # Testnetz aus RFC 5737, IP und MAC kommen pro Plattform aus molecule.yml
+    proxmox_iso_management_subnetmask: 24
+    proxmox_iso_management_gateway: 192.0.2.1
+    proxmox_iso_management_dns: 192.0.2.53
+  pre_tasks:
+    # Wegwerf-Passwort pro Lauf, damit kein Passwort im Repository liegt
+    - name: Generate throwaway root password
+      ansible.builtin.set_fact:
+        proxmox_iso_root_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+      no_log: true
+  tasks:
+    - name: Include proxmox_iso role
+      ansible.builtin.include_role:
+        name: proxmox_iso
