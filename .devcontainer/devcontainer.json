@@ -24,5 +24,6 @@
             ]
         }
     },
+    "containerUser": "root",
     "remoteUser": "vscode"
 }
