@@ -1,6 +1,9 @@
 proxmox_iso_version: 8.2-1
 proxmox_iso_sha256: sha256:d99d182a0df4ba94c27668d3e33d14cc286d775a7bdf571a86c24ea522009e93
 
+# Öffentliche SSH-Schlüssel für root, z. B. ["ssh-ed25519 AAAA... ansible"]. Leer = kein Schlüssel.
+proxmox_iso_root_ssh_keys: []
+
 # Pflichtvariablen ohne Default, werden vom Playbook/Inventory gesetzt (Passwort per ansible-vault):
 # proxmox_iso_root_password:          Root-Passwort des Proxmox-Hosts
 # proxmox_iso_management_ip:          IPv4-Adresse des Management-Interfaces, z. B. 10.1.0.10

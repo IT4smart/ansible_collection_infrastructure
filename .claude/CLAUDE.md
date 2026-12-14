@@ -11,7 +11,7 @@ playbooks, and those playbooks supply hosts, credentials and network data.
 | ---- | ------- |
 | `roles/os_basics/` | Baseline OS configuration. Windows: hostname, network profile, RDP + NLA, IPv6 off, power plan, optional .NET 4.8 (`dotnet48.yml`). Debian: IPv6 off, hostname, removes the template user `packer`, sudoers, sshd keepalive (handler `Reload sshd` validates with `sshd -t` first). |
 | `roles/os_patching/` | Patching. Debian: `apt upgrade`, reboot when `/var/run/reboot-required` exists. Windows: disables automatic updates, then searches for and installs updates (`category_names: '*'`, `skip_optional: true`). There is a Molecule scenario stub (driver `molecule-proxmox`). |
-| `roles/proxmox_iso/` | **New and not committed yet.** Builds an unattended Proxmox VE installer ISO on localhost (`answer.toml` + `proxmox-auto-install-assistant`). |
+| `roles/proxmox_iso/` | Builds an unattended Proxmox VE installer ISO on localhost (`answer.toml` + `proxmox-auto-install-assistant`). Asserts its required variables first. Root SSH keys come only from `proxmox_iso_root_ssh_keys` (empty by default). |
 | `roles/vm_pve/` | **Deprecated.** Clones and configures a VM with `community.general.proxmox_kvm`. Fix bugs only; add no new features. |
 | `meta/runtime.yml` | `requires_ansible: '>=2.13'` |
 | `.devcontainer/` | Python 3.11 image, `ansible==7.7.0` (core 2.14), `ansible-lint==6.22.2`, molecule. Host `~/.ssh` is mounted read-only. |
@@ -89,8 +89,8 @@ Rules for code in this repo:
    consuming playbook provides, and set `no_log: true` on every task that handles them.
 5. **Known gaps, exceptions to the rules above** (state them in a PR when you touch them; do not
    silently "fix" them by switching to another classical algorithm):
-   - SSH user and host authentication keys: mainline OpenSSH has no PQ signature key type yet, so
-     the Ed25519 key in `proxmox_iso/templates/answer_toml.j2` stays until one is available.
+   - SSH user and host authentication keys: mainline OpenSSH has no PQ signature key type yet.
+     Never hardcode keys in roles; take them from variables such as `proxmox_iso_root_ssh_keys`.
    - WinRM (NTLM/Kerberos/CredSSP) and the Proxmox API TLS depend on the vendor stack.
    - Molecule `molecule.yml` currently contains a plaintext Proxmox API token and an SSH password.
      These must be moved to environment variables or Vault and rotated.

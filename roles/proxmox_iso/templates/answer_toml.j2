@@ -5,8 +5,9 @@ fqdn = "{{ inventory_hostname }}"
 mailto = "support@it4smart.com"
 timezone = "Europe/Berlin"
 root_password = "{{ proxmox_iso_root_password }}"
-root_ssh_keys = [
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO+ckpuqLFdE6+HiNdGTG+be9z+fTum3jEgqFh7WYuqC it4smart_ansible"]
+{% if proxmox_iso_root_ssh_keys | length > 0 %}
+root_ssh_keys = {{ proxmox_iso_root_ssh_keys | to_json }}
+{% endif %}
 
 [network]
 source = "from-answer"
