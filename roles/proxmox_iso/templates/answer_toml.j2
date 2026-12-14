@@ -4,9 +4,9 @@ country = "{{ proxmox_iso_country }}"
 fqdn = "{{ inventory_hostname }}"
 mailto = "{{ proxmox_iso_mailto }}"
 timezone = "{{ proxmox_iso_timezone }}"
-root_password = "{{ proxmox_iso_root_password }}"
+root-password = "{{ proxmox_iso_root_password }}"
 {% if proxmox_iso_root_ssh_keys | length > 0 %}
-root_ssh_keys = {{ proxmox_iso_root_ssh_keys | to_json }}
+root-ssh-keys = {{ proxmox_iso_root_ssh_keys | to_json }}
 {% endif %}
 
 [network]
@@ -18,7 +18,7 @@ filter.ID_NET_NAME_MAC = "*{{ proxmox_iso_management_mac_address | lower | repla
 
 [disk-setup]
 filesystem = "ext4"
-disk_list = ["sda"]
+disk-list = ["sda"]
 lvm.swapsize = {{ proxmox_iso_swap_size }}
 lvm.maxroot = {{ proxmox_iso_max_root_size }}
 lvm.minfree = {{ proxmox_iso_min_free_size }}

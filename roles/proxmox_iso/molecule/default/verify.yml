@@ -71,8 +71,8 @@
           - _answer is search('filter.ID_NET_NAME_MAC = "[*]' ~ (proxmox_iso_management_mac_address | replace(':', '')) ~ '"')
           - _answer is search('keyboard = "de"')
           - _answer is search('timezone = "Europe/Berlin"')
-          - _answer is search('root_password = "[^"]+"')
-          - _answer is not search('root_ssh_keys')
+          - _answer is search('root-password = "[^"]+"')
+          - _answer is not search('root-ssh-keys')
         fail_msg: Die eingebettete Antwortdatei entspricht nicht den erwarteten Werten.
         quiet: true
       no_log: true
