@@ -1,9 +1,9 @@
 [global]
-keyboard = "de"
-country = "de"
+keyboard = "{{ proxmox_iso_keyboard }}"
+country = "{{ proxmox_iso_country }}"
 fqdn = "{{ inventory_hostname }}"
-mailto = "support@it4smart.com"
-timezone = "Europe/Berlin"
+mailto = "{{ proxmox_iso_mailto }}"
+timezone = "{{ proxmox_iso_timezone }}"
 root_password = "{{ proxmox_iso_root_password }}"
 {% if proxmox_iso_root_ssh_keys | length > 0 %}
 root_ssh_keys = {{ proxmox_iso_root_ssh_keys | to_json }}
@@ -19,6 +19,6 @@ filter.ID_NET_NAME_MAC = "*{{ proxmox_iso_management_mac_address | lower | repla
 [disk-setup]
 filesystem = "ext4"
 disk_list = ["sda"]
-lvm.swapsize = 10
-lvm.maxroot = 30
-lvm.minfree = 20
+lvm.swapsize = {{ proxmox_iso_swap_size }}
+lvm.maxroot = {{ proxmox_iso_max_root_size }}
+lvm.minfree = {{ proxmox_iso_min_free_size }}

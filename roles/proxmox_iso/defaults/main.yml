@@ -11,3 +11,13 @@ proxmox_iso_root_ssh_keys: []
 # proxmox_iso_management_gateway:     IPv4-Adresse des Gateways
 # proxmox_iso_management_dns:         IPv4-Adresse des DNS-Servers
 # proxmox_iso_management_mac_address: MAC-Adresse der Management-NIC, z. B. aa:bb:cc:dd:ee:ff
+
+proxmox_iso_keyboard: de
+proxmox_iso_country: de
+proxmox_iso_mailto: root@localhost
+proxmox_iso_timezone: Europe/Berlin
+
+# Disk setup
+proxmox_iso_swap_size: 10
+proxmox_iso_max_root_size: 50
+proxmox_iso_min_free_size: 20
