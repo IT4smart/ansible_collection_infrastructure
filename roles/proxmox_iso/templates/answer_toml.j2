@@ -1,0 +1,23 @@
+[global]
+keyboard = "de"
+country = "de"
+fqdn = "{{ inventory_hostname }}"
+mailto = "support@it4smart.com"
+timezone = "Europe/Berlin"
+root_password = "{{ proxmox_iso_root_password }}"
+root_ssh_keys = [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO+ckpuqLFdE6+HiNdGTG+be9z+fTum3jEgqFh7WYuqC it4smart_ansible"]
+
+[network]
+source = "from-answer"
+cidr = "{{ proxmox_iso_management_ip }}/{{ proxmox_iso_management_subnetmask }}"
+dns = "{{ proxmox_iso_management_dns }}"
+gateway = "{{ proxmox_iso_management_gateway }}"
+filter.ID_NET_NAME_MAC = "*{{ proxmox_iso_management_mac_address | lower | replace(':', '') }}"
+
+[disk-setup]
+filesystem = "ext4"
+disk_list = ["sda"]
+lvm.swapsize = 10
+lvm.maxroot = 30
+lvm.minfree = 20
