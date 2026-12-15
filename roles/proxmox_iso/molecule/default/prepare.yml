@@ -12,8 +12,8 @@
         else
           apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3 ca-certificates;
         fi
-      register: _result_bootstrap
-      changed_when: "'UNCHANGED' not in _result_bootstrap.stdout"
+      register: proxmox_iso_bootstrap
+      changed_when: "'UNCHANGED' not in proxmox_iso_bootstrap.stdout"
 
     - name: Gather facts
       ansible.builtin.setup:

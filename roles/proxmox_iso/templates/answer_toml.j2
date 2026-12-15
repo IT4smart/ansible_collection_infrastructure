@@ -1,10 +1,14 @@
 [global]
 keyboard = "{{ proxmox_iso_keyboard }}"
 country = "{{ proxmox_iso_country }}"
-fqdn = "{{ inventory_hostname }}"
+fqdn = "{{ proxmox_iso_fqdn }}"
 mailto = "{{ proxmox_iso_mailto }}"
 timezone = "{{ proxmox_iso_timezone }}"
+{% if proxmox_iso_root_password_hashed | bool %}
+root-password-hashed = "{{ proxmox_iso_root_password | password_hash(proxmox_iso_root_password_hash_scheme, rounds=proxmox_iso_root_password_hash_rounds | int) }}"
+{% else %}
 root-password = "{{ proxmox_iso_root_password }}"
+{% endif %}
 {% if proxmox_iso_root_ssh_keys | length > 0 %}
 root-ssh-keys = {{ proxmox_iso_root_ssh_keys | to_json }}
 {% endif %}
@@ -14,11 +18,29 @@ source = "from-answer"
 cidr = "{{ proxmox_iso_management_ip }}/{{ proxmox_iso_management_subnetmask }}"
 dns = "{{ proxmox_iso_management_dns }}"
 gateway = "{{ proxmox_iso_management_gateway }}"
-filter.ID_NET_NAME_MAC = "*{{ proxmox_iso_management_mac_address | lower | replace(':', '') }}"
+filter.ID_NET_NAME_MAC = "*{{ proxmox_iso_management_mac_address | lower | replace(':', '') | replace('-', '') }}"
+{% if proxmox_iso_interface_names | length > 0 %}
+
+[network.interface-name-pinning]
+enabled = true
+
+[network.interface-name-pinning.mapping]
+{% for mac, name in proxmox_iso_interface_names.items() %}
+"{{ mac | lower | replace('-', ':') }}" = "{{ name }}"
+{% endfor %}
+{% endif %}
 
 [disk-setup]
-filesystem = "ext4"
-disk-list = ["sda"]
+filesystem = "{{ proxmox_iso_filesystem }}"
+{% if proxmox_iso_disk_filter | length > 0 %}
+{% for key, value in proxmox_iso_disk_filter.items() %}
+filter.{{ key }} = "{{ value }}"
+{% endfor %}
+{% else %}
+disk-list = {{ proxmox_iso_disk_list | to_json }}
+{% endif %}
+{% if proxmox_iso_filesystem in ['ext4', 'xfs'] %}
 lvm.swapsize = {{ proxmox_iso_swap_size }}
 lvm.maxroot = {{ proxmox_iso_max_root_size }}
 lvm.minfree = {{ proxmox_iso_min_free_size }}
+{% endif %}
