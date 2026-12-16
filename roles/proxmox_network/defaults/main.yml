@@ -1,0 +1,33 @@
+# --- /etc/network/interfaces ---
+
+# /etc/network/interfaces verwalten. false: nur SDN konfigurieren.
+proxmox_network_manage_interfaces: true
+
+# Schnittstellen des Hosts (Pflicht, wenn proxmox_network_manage_interfaces true ist). Hostspezifisch,
+# gehört in host_vars. Aufbau und Beispiele siehe README.md. "lo" legt die Rolle selbst an.
+proxmox_network_interfaces: []
+
+# "source /etc/network/interfaces.d/*" anhängen. Für Proxmox SDN erforderlich: PVE schreibt die
+# SDN-Schnittstellen nach /etc/network/interfaces.d/sdn.
+proxmox_network_source_interfaces_d: true
+
+# Bisherige Datei als /etc/network/interfaces.<Zeitstempel>~ sichern
+proxmox_network_backup: true
+
+# Geänderte Konfiguration sofort mit "ifreload -a" aktivieren. false: erst beim nächsten Neustart
+# bzw. manuell aktivieren (z. B. wenn sich die Management-IP ändert und die SSH-Verbindung abbricht).
+proxmox_network_apply: true
+
+# --- Proxmox SDN (clusterweit, über pvesh auf dem Host) ---
+# Jeder Eintrag enthält die Parameter der Proxmox-API (/cluster/sdn/...) mit deren Namen,
+# zusätzlich optional "state: absent". Nicht aufgeführte Parameter bleiben unverändert.
+
+# Zonen, z. B. {zone: vlanzone, type: vlan, bridge: vmbr1, ipam: pve}
+proxmox_network_sdn_zones: []
+# VNets, z. B. {vnet: vnet100, zone: vlanzone, tag: 100, alias: Server}
+proxmox_network_sdn_vnets: []
+# Subnetze, z. B. {vnet: vnet100, subnet: 10.0.100.0/24, gateway: 10.0.100.1}
+proxmox_network_sdn_subnets: []
+
+# Geänderte SDN-Konfiguration anwenden (pvesh set /cluster/sdn, entspricht "Apply" in der GUI)
+proxmox_network_sdn_apply: true

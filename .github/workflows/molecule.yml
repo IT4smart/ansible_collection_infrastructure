@@ -8,12 +8,14 @@ on:
     paths:
       - roles/proxmox_iso/**
       - roles/proxmox_basics/**
+      - roles/proxmox_network/**
       - .devcontainer/files/requirements*.txt
       - .github/workflows/molecule.yml
   pull_request:
     paths:
       - roles/proxmox_iso/**
       - roles/proxmox_basics/**
+      - roles/proxmox_network/**
       - .devcontainer/files/requirements*.txt
       - .github/workflows/molecule.yml
   workflow_dispatch:
@@ -86,6 +88,34 @@ jobs:
       - name: Run Molecule
         run: molecule test
         working-directory: ./ansible_collections/${{ env.NAMESPACE }}/${{ env.COLLECTION_NAME }}/roles/proxmox_basics
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+
+  proxmox_network:
+    name: proxmox_network (pve9.molecule.test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ansible_collections/${{ env.NAMESPACE }}/${{ env.COLLECTION_NAME }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r .devcontainer/files/requirements-dev.txt
+        working-directory: ./ansible_collections/${{ env.NAMESPACE }}/${{ env.COLLECTION_NAME }}
+
+      # Debian-13-Container mit pvesh-Stub, ohne Zugangsdaten
+      - name: Run Molecule
+        run: molecule test
+        working-directory: ./ansible_collections/${{ env.NAMESPACE }}/${{ env.COLLECTION_NAME }}/roles/proxmox_network
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'

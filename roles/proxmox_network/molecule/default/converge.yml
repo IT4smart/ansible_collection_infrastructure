@@ -1,0 +1,51 @@
+---
+# Nachbildung des Hosts, für den die Rolle ursprünglich geschrieben wurde: Management-Bridge,
+# OVS-Bridge über einen Active-Backup-Bond und ein Storage-VLAN mit Jumbo Frames
+- name: Converge
+  hosts: all
+  gather_facts: true
+  vars:
+    proxmox_network_apply: false
+    proxmox_network_interfaces:
+      - name: eno1
+        auto: false
+      - name: eno2
+      - name: eno3
+      - name: eno4
+        mtu: 9000
+      - name: vmbr0
+        type: bridge
+        address: 192.0.2.10/24
+        gateway: 192.0.2.1
+        ports: [eno1]
+        comment: Management
+      - name: bond0
+        type: ovs_bond
+        bridge: vmbr1
+        slaves: [eno2, eno3]
+      - name: vmbr1
+        type: ovs_bridge
+      - name: vlan60
+        type: vlan
+        raw_device: eno4
+        address: 198.51.100.10/24
+        mtu: 9000
+    proxmox_network_sdn_zones:
+      - {zone: servers, type: vlan, bridge: vmbr1, ipam: pve}
+      - {zone: lab, type: simple, mtu: 1450, ipam: pve}
+      - {zone: old, state: absent}
+    proxmox_network_sdn_vnets:
+      - {vnet: vnet100, zone: servers, tag: 100, alias: Server}
+      - {vnet: lab1, zone: lab, vlanaware: false}
+    proxmox_network_sdn_subnets:
+      - {vnet: vnet100, subnet: 10.0.100.0/24, gateway: 10.0.100.1}
+      - vnet: lab1
+        subnet: 10.10.0.0/24
+        gateway: 10.10.0.1
+        snat: true
+        dhcp-range:
+          - {start-address: 10.10.0.100, end-address: 10.10.0.200}
+  tasks:
+    - name: Include proxmox_network role
+      ansible.builtin.include_role:
+        name: proxmox_network

@@ -1,0 +1,61 @@
+---
+# Die Container laufen als root, daher ohne become (die Debian-Images enthalten kein sudo).
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  tasks:
+    # Auf PVE vorhanden: python3 und python3-apt. ifupdown2 fehlt hier absichtlich, damit die
+    # Installation durch die Rolle mitgetestet wird.
+    - name: Install Python and python3-apt
+      ansible.builtin.raw: >-
+        if command -v python3 >/dev/null && python3 -c 'import apt' 2>/dev/null; then
+          echo UNCHANGED;
+        else
+          apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3 python3-apt;
+        fi
+      register: _molecule_bootstrap
+      changed_when: "'UNCHANGED' not in _molecule_bootstrap.stdout"
+
+    # Ohne systemd dürfen Paketskripte keine Dienste starten (z. B. openvswitch-switch)
+    - name: Prevent service starts by package scripts
+      ansible.builtin.copy:
+        dest: /usr/sbin/policy-rc.d
+        content: |
+          #!/bin/sh
+          exit 101
+        mode: "0755"
+
+    # Auf PVE von ifupdown2 angelegt; ifquery braucht das Verzeichnis für seine Sperrdatei
+    - name: Create /run/network
+      ansible.builtin.file:
+        path: /run/network
+        state: directory
+        mode: "0755"
+
+    - name: Install pvesh stub
+      ansible.builtin.copy:
+        src: pvesh
+        dest: /usr/bin/pvesh
+        mode: "0755"
+
+    - name: Create pvesh stub state directory
+      ansible.builtin.file:
+        path: /var/lib/molecule-pvesh
+        state: directory
+        mode: "0755"
+
+    # Ist-Zustand: Zone "servers" mit falscher Bridge (wird geändert), Zone "old" (wird gelöscht)
+    - name: Create existing SDN zones
+      ansible.builtin.copy:
+        dest: /var/lib/molecule-pvesh/state.json
+        content: |
+          {
+           "zones": {
+            "servers": {"zone": "servers", "type": "vlan", "bridge": "vmbr0", "ipam": "pve", "digest": "stub"},
+            "old": {"zone": "old", "type": "vlan", "bridge": "vmbr0", "digest": "stub"}
+           },
+           "vnets": {},
+           "subnets": {}
+          }
+        mode: "0644"
+        force: false

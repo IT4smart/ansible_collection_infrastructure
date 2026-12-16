@@ -1,0 +1,11 @@
+# Reihenfolge wichtig: Handler laufen in der hier definierten Reihenfolge, das Anwenden der
+# SDN-Konfiguration lädt das Netzwerk aller Knoten ebenfalls neu.
+- name: Reload network interfaces
+  ansible.builtin.command: ifreload -a
+  changed_when: true
+  when: proxmox_network_apply | bool
+
+- name: Apply SDN configuration
+  ansible.builtin.command: pvesh set /cluster/sdn
+  changed_when: true
+  when: proxmox_network_sdn_apply | bool

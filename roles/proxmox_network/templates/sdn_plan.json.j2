@@ -1,0 +1,117 @@
+{#-
+  Vergleicht die SDN-Sollkonfiguration (proxmox_network_sdn_*) mit dem Ist-Zustand (pvesh get) und
+  gibt die nötigen pvesh-Aufrufe als JSON-Liste aus: {action, path, args} bzw. {action: error, msg}.
+  Reihenfolge: Zonen, VNets, Subnetze anlegen/ändern, danach Subnetze, VNets, Zonen löschen.
+  Verglichen werden nur die im Soll angegebenen Parameter; andere bleiben unverändert.
+-#}
+{#- Wert so darstellen, wie pvesh ihn erwartet bzw. die API ihn liefert (true -> 1, Listen -> a,b) -#}
+{%- macro norm(value) -%}
+{%-   if value is boolean -%}{{ '1' if value else '0' }}
+{%-   elif value is mapping -%}{{ value | dictsort | map('join', '=') | join(',') }}
+{%-   elif value is iterable and value is not string -%}
+{%-     for _element in value -%}
+{{- norm(_element) -}}
+{%-       if not loop.last -%}{{ ';' if _element is mapping else ',' }}{%- endif -%}
+{%-     endfor -%}
+{%-   else -%}{{ value }}
+{%-   endif -%}
+{%- endmacro -%}
+{#- Parameter als pvesh-Argumente anhängen; Listen von Mappings (z. B. dhcp-range) als wiederholte Option -#}
+{%- macro add_args(target, item, exclude, only) -%}
+{%-   for _key, _value in item.items() if _key not in exclude and (only is none or _key in only) -%}
+{%-     if _value is iterable and _value is not string and _value is not mapping
+          and _value | select('mapping') | list | length > 0 -%}
+{%-       for _element in _value -%}
+{%-         set _ = target.extend(['--' ~ _key, norm(_element) | string]) -%}
+{%-       endfor -%}
+{%-     else -%}
+{%-       set _ = target.extend(['--' ~ _key, norm(_value) | string]) -%}
+{%-     endif -%}
+{%-   endfor -%}
+{%- endmacro -%}
+{#- Namen der Parameter sammeln, deren Sollwert vom Istwert abweicht -#}
+{%- macro add_changed_keys(target, item, current, exclude) -%}
+{%-   for _key, _value in item.items() if _key not in exclude -%}
+{%-     if norm(_value) != norm(current[_key] if _key in current else '') -%}
+{%-       set _ = target.append(_key) -%}
+{%-     endif -%}
+{%-   endfor -%}
+{%- endmacro -%}
+
+{%- set _plan = [] -%}
+{%- set _zones = _proxmox_network_sdn_zones_current.stdout | from_json -%}
+{%- set _vnets = _proxmox_network_sdn_vnets_current.stdout | from_json -%}
+{%- set _subnets = {} -%}
+{%- for _result in _proxmox_network_sdn_subnets_current.results | default([]) -%}
+{%-   for _subnet in _result.stdout | from_json -%}
+{#-     ID der API: <zone>-<netz>-<präfix>, z. B. vlanzone-10.0.100.0-24 -#}
+{%-     set _parts = _subnet.subnet.split('-') -%}
+{%-     set _cidr = _subnet.cidr | default(_parts[1] ~ '/' ~ _parts[2]) -%}
+{%-     set _ = _subnets.update({_result['__proxmox_network_vnet'] ~ '|' ~ _cidr: _subnet}) -%}
+{%-   endfor -%}
+{%- endfor -%}
+{%- set _kinds = [
+      {'id': 'zone', 'path': '/cluster/sdn/zones', 'items': proxmox_network_sdn_zones,
+       'current': dict(_zones | map(attribute='zone') | zip(_zones))},
+      {'id': 'vnet', 'path': '/cluster/sdn/vnets', 'items': proxmox_network_sdn_vnets,
+       'current': dict(_vnets | map(attribute='vnet') | zip(_vnets))},
+    ] -%}
+
+{#- Zonen und VNets anlegen bzw. ändern -#}
+{%- for _kind in _kinds -%}
+{%-   set _exclude = [_kind.id, 'type', 'state'] -%}
+{%-   for _item in _kind['items'] if _item.state | default('present') == 'present' -%}
+{%-     set _id = _item[_kind.id] -%}
+{%-     set _args = [] -%}
+{%-     if _id not in _kind.current -%}
+{%-       set _ = _args.extend(['--' ~ _kind.id, _id]) -%}
+{%-       if _item.type is defined -%}{%- set _ = _args.extend(['--type', _item.type]) -%}{%- endif -%}
+{{-       add_args(_args, _item, _exclude, none) -}}
+{%-       set _ = _plan.append({'action': 'create', 'path': _kind.path, 'args': _args}) -%}
+{%-     elif _item.type is defined and _kind.current[_id].type is defined and _item.type != _kind.current[_id].type -%}
+{%-       set _ = _plan.append({'action': 'error', 'msg': 'SDN ' ~ _kind.id ~ ' ' ~ _id ~ ' has type '
+            ~ _kind.current[_id].type ~ ', not ' ~ _item.type ~ '. The type cannot be changed; delete it first (state: absent).'}) -%}
+{%-     else -%}
+{%-       set _keys = [] -%}
+{{-       add_changed_keys(_keys, _item, _kind.current[_id], _exclude) -}}
+{%-       if _keys | length > 0 -%}
+{{-         add_args(_args, _item, _exclude, _keys) -}}
+{%-         set _ = _plan.append({'action': 'set', 'path': _kind.path ~ '/' ~ _id, 'args': _args}) -%}
+{%-       endif -%}
+{%-     endif -%}
+{%-   endfor -%}
+{%- endfor -%}
+
+{#- Subnetze anlegen bzw. ändern -#}
+{%- set _exclude = ['vnet', 'subnet', 'type', 'state'] -%}
+{%- for _item in proxmox_network_sdn_subnets if _item.state | default('present') == 'present' -%}
+{%-   set _key = _item.vnet ~ '|' ~ _item.subnet -%}
+{%-   set _path = '/cluster/sdn/vnets/' ~ _item.vnet ~ '/subnets' -%}
+{%-   set _args = [] -%}
+{%-   if _key not in _subnets -%}
+{%-     set _ = _args.extend(['--subnet', _item.subnet, '--type', 'subnet']) -%}
+{{-     add_args(_args, _item, _exclude, none) -}}
+{%-     set _ = _plan.append({'action': 'create', 'path': _path, 'args': _args}) -%}
+{%-   else -%}
+{%-     set _keys = [] -%}
+{{-     add_changed_keys(_keys, _item, _subnets[_key], _exclude) -}}
+{%-     if _keys | length > 0 -%}
+{{-       add_args(_args, _item, _exclude, _keys) -}}
+{%-       set _ = _plan.append({'action': 'set', 'path': _path ~ '/' ~ _subnets[_key].subnet, 'args': _args}) -%}
+{%-     endif -%}
+{%-   endif -%}
+{%- endfor -%}
+
+{#- Löschen in umgekehrter Reihenfolge: Subnetze, VNets, Zonen -#}
+{%- for _item in proxmox_network_sdn_subnets if _item.state | default('present') == 'absent' -%}
+{%-   set _key = _item.vnet ~ '|' ~ _item.subnet -%}
+{%-   if _key in _subnets -%}
+{%-     set _ = _plan.append({'action': 'delete', 'path': '/cluster/sdn/vnets/' ~ _item.vnet ~ '/subnets/' ~ _subnets[_key].subnet, 'args': []}) -%}
+{%-   endif -%}
+{%- endfor -%}
+{%- for _kind in _kinds | reverse -%}
+{%-   for _item in _kind['items'] if _item.state | default('present') == 'absent' and _item[_kind.id] in _kind.current -%}
+{%-     set _ = _plan.append({'action': 'delete', 'path': _kind.path ~ '/' ~ _item[_kind.id], 'args': []}) -%}
+{%-   endfor -%}
+{%- endfor -%}
+{{- _plan | to_json -}}
