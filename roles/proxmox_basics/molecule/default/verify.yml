@@ -1,0 +1,111 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Stat removed and migrated repository files
+      ansible.builtin.stat:
+        path: "/etc/apt/sources.list.d/{{ item }}"
+        get_checksum: false
+      loop:
+        - pve-enterprise.sources
+        - ceph.sources
+        - download_proxmox_com_debian_pve.list
+        - download_proxmox_com_debian_pve.sources
+      register: _molecule_removed
+
+    - name: Check enterprise and legacy repository files are gone
+      ansible.builtin.assert:
+        that: _molecule_removed.results | selectattr('stat.exists') | list | length == 0
+        fail_msg: >-
+          Noch vorhanden: {{ _molecule_removed.results | selectattr('stat.exists') | map(attribute='item') | join(', ') }}
+        quiet: true
+
+    - name: Read no-subscription repository file
+      ansible.builtin.slurp:
+        src: /etc/apt/sources.list.d/proxmox.sources
+      register: _molecule_proxmox_sources
+
+    - name: Check no-subscription repository file
+      vars:
+        _content: "{{ _molecule_proxmox_sources.content | b64decode }}"
+      ansible.builtin.assert:
+        that:
+          - _content is search('(?m)^Types: deb$')
+          - _content is search('(?m)^URIs: https://download\.proxmox\.com/debian/pve$')
+          - _content is search('(?m)^Suites: trixie$')
+          - _content is search('(?m)^Components: pve-no-subscription$')
+          - _content is search('(?m)^Signed-By: /usr/share/keyrings/proxmox-archive-keyring\.gpg$')
+        fail_msg: "proxmox.sources hat nicht den erwarteten Inhalt: {{ _content }}"
+        quiet: true
+
+    - name: Read mixed legacy file
+      ansible.builtin.slurp:
+        src: /etc/apt/sources.list.d/molecule-mixed.list
+      register: _molecule_mixed
+
+    - name: Check only Proxmox entries were removed from mixed legacy file
+      vars:
+        _content: "{{ _molecule_mixed.content | b64decode }}"
+      ansible.builtin.assert:
+        that:
+          - _content is search('Dieser Kommentar muss erhalten bleiben')
+          - _content is not search('proxmox\.com')
+        fail_msg: "molecule-mixed.list hat nicht den erwarteten Inhalt: {{ _content }}"
+        quiet: true
+
+    # Ohne Subskription darf apt update keinen Fehler (401) mehr liefern. Bewusst apt-get statt
+    # ansible.builtin.apt: nur die Rohausgabe zeigt Fehler und Warnungen zu doppelten Einträgen.
+    - name: Run apt update
+      ansible.builtin.command: apt-get update  # noqa: command-instead-of-module
+      register: _molecule_apt_update
+      changed_when: false
+
+    - name: Check apt update uses only reachable repositories
+      ansible.builtin.assert:
+        that:
+          - _molecule_apt_update.stdout is not search('enterprise\.proxmox\.com')
+          - _molecule_apt_update.stderr is not search('enterprise\.proxmox\.com')
+          - _molecule_apt_update.stderr is not search('(?i)configured multiple times')
+        fail_msg: "{{ _molecule_apt_update.stdout }} {{ _molecule_apt_update.stderr }}"
+        quiet: true
+
+    # Belegt, dass das Repository per HTTPS erreichbar ist und die Signatur geprüft wurde
+    - name: Show apt policy
+      ansible.builtin.command: apt-cache policy
+      register: _molecule_apt_policy
+      changed_when: false
+
+    - name: Check no-subscription repository is active
+      ansible.builtin.assert:
+        that: _molecule_apt_policy.stdout is search('https://download\.proxmox\.com/debian/pve trixie/pve-no-subscription')
+        fail_msg: "{{ _molecule_apt_policy.stdout }}"
+        quiet: true
+
+    - name: Read patched proxmoxlib.js
+      ansible.builtin.slurp:
+        src: /usr/share/javascript/proxmox-widget-toolkit/proxmoxlib.js
+      register: _molecule_proxmoxlib
+
+    - name: Read pveproxy stub log
+      ansible.builtin.slurp:
+        src: /tmp/molecule-pveproxy.log
+      register: _molecule_pveproxy_log
+
+    - name: Check subscription banner was removed and pveproxy restarted once
+      ansible.builtin.assert:
+        that:
+          - (_molecule_proxmoxlib.content | b64decode) is search("toLowerCase\(\) === 'NoMoreNagging'")
+          - (_molecule_pveproxy_log.content | b64decode).splitlines() | select('search', ' start$') | list | length == 1
+        quiet: true
+
+    - name: Stat apt hook
+      ansible.builtin.stat:
+        path: /etc/apt/apt.conf.d/99-no-subscription-banner
+        get_checksum: false
+      register: _molecule_hook
+
+    - name: Check apt hook exists
+      ansible.builtin.assert:
+        that: _molecule_hook.stat.exists
+        quiet: true

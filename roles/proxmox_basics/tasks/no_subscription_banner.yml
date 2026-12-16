@@ -1,4 +1,4 @@
-- name: no_subscription_banner | Install banner removal script
+- name: no_subscription_banner | Skript zum Entfernen des Hinweises installieren
   ansible.builtin.template:
     src: proxmox-remove-subscription-banner.sh.j2
     dest: /usr/local/sbin/proxmox-remove-subscription-banner
@@ -6,7 +6,7 @@
     group: root
     mode: "0755"
 
-- name: no_subscription_banner | Install apt hook to keep the patch after updates
+- name: no_subscription_banner | Hook für apt installieren, der den Patch nach Updates erneuert
   ansible.builtin.template:
     src: no-subscription-banner.apt.j2
     dest: /etc/apt/apt.conf.d/99-no-subscription-banner
@@ -14,8 +14,11 @@
     group: root
     mode: "0644"
 
-- name: no_subscription_banner | Remove subscription banner from web UI
+# Im Check-Mode ist das Skript beim ersten Lauf noch nicht installiert, und command liefert dort
+# kein stdout für changed_when
+- name: no_subscription_banner | Hinweis aus der Weboberfläche entfernen
   ansible.builtin.command: /usr/local/sbin/proxmox-remove-subscription-banner
   register: _proxmox_basics_banner_result
   changed_when: "'patched' in _proxmox_basics_banner_result.stdout"
-  notify: Restart pveproxy
+  when: not ansible_check_mode
+  notify: Dienst pveproxy neu starten

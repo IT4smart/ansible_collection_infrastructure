@@ -1,0 +1,166 @@
+# ansible.builtin.deb822_repository benötigt python3-debian auf dem Zielhost. Der Installer des
+# offiziellen ISO installiert python3-debian und python3-apt bereits (proxmox/packages), dann ändert
+# sich hier nichts. Ohne Paketlisten-Aktualisierung, weil apt update vor dem Entfernen der
+# Enterprise-Repositories ohne Subskription mit 401 scheitert.
+- name: repositories | Paket python3-debian für deb822_repository installieren
+  ansible.builtin.apt:
+    name: python3-debian
+    state: present
+    update_cache: false
+  register: _proxmox_basics_python_debian
+
+# Im Check-Mode wird python3-debian nicht installiert, deb822_repository würde dann scheitern
+- name: repositories | Prüfen, ob deb822_repository nutzbar ist
+  ansible.builtin.set_fact:
+    _proxmox_basics_deb822_usable: "{{ not (ansible_check_mode and _proxmox_basics_python_debian is changed) }}"
+
+# --- Alte Einzeilen-Einträge aus früheren Läufen bzw. PVE 8 aufräumen ---
+
+- name: repositories | Alte Einzeilen-Quelldateien mit Proxmox-Einträgen suchen
+  ansible.builtin.find:
+    paths:
+      - /etc/apt
+      - /etc/apt/sources.list.d
+    patterns:
+      - sources.list
+      - "*.list"
+    contains: "{{ _proxmox_basics_legacy_line_regex }}"
+  register: _proxmox_basics_legacy_files
+
+- name: repositories | Alte Einzeilen-Einträge entfernen
+  ansible.builtin.lineinfile:
+    path: "{{ __proxmox_basics_legacy_file.path }}"
+    regexp: "{{ _proxmox_basics_legacy_line_regex }}"
+    state: absent
+  loop: "{{ _proxmox_basics_legacy_files.files }}"
+  loop_control:
+    loop_var: __proxmox_basics_legacy_file
+    label: "{{ __proxmox_basics_legacy_file.path }}"
+  register: _proxmox_basics_legacy_lines
+
+- name: repositories | Alte Einzeilen-Dateien prüfen
+  ansible.builtin.stat:
+    path: "{{ __proxmox_basics_legacy_list }}"
+    get_checksum: false
+  loop: "{{ _proxmox_basics_legacy_list_files }}"
+  loop_control:
+    loop_var: __proxmox_basics_legacy_list
+  register: _proxmox_basics_legacy_stat
+
+- name: repositories | Leere alte Einzeilen-Dateien löschen
+  ansible.builtin.file:
+    path: "{{ __proxmox_basics_legacy_stat.stat.path }}"
+    state: absent
+  loop: "{{ _proxmox_basics_legacy_stat.results | selectattr('stat.exists') | selectattr('stat.size', 'equalto', 0) }}"
+  loop_control:
+    loop_var: __proxmox_basics_legacy_stat
+    label: "{{ __proxmox_basics_legacy_stat.stat.path }}"
+  register: _proxmox_basics_legacy_removed
+
+# "apt modernize-sources" (Upgrade-Anleitung PVE 8 → 9) macht aus der .list-Datei früherer Läufe
+# eine gleichnamige .sources-Datei. Sie würde pve-no-subscription doppelt eintragen.
+- name: repositories | Umgewandelte No-Subscription-Datei früherer Läufe suchen
+  ansible.builtin.find:
+    paths: /etc/apt/sources.list.d
+    patterns: download_proxmox_com_debian_pve.sources
+    contains: "^Components:.*pve-no-subscription"
+  register: _proxmox_basics_modernized_files
+
+- name: repositories | Umgewandelte No-Subscription-Datei früherer Läufe löschen
+  ansible.builtin.file:
+    path: "{{ __proxmox_basics_modernized_file.path }}"
+    state: absent
+  loop: "{{ _proxmox_basics_modernized_files.files }}"
+  loop_control:
+    loop_var: __proxmox_basics_modernized_file
+    label: "{{ __proxmox_basics_modernized_file.path }}"
+  register: _proxmox_basics_modernized_removed
+
+# --- Repositories im deb822-Format ---
+
+- name: repositories | Repositories im deb822-Format verwalten
+  when: _proxmox_basics_deb822_usable | bool
+  block:
+    # state: absent statt enabled: false: pve-enterprise.sources ist ein Conffile von pve-manager.
+    # dpkg legt eine gelöschte Conffile bei Updates nicht wieder an, genauso wie es eine geänderte
+    # (Enabled: no) behält. Nur bei einem geänderten Inhalt im Paket (z. B. neue Suite beim
+    # Major-Upgrade) fragt dpkg in beiden Fällen nach. absent schreibt die Datei nicht ins
+    # Format des Moduls um und braucht keine Kopie von URI und Suite der Enterprise-Quelle.
+    - name: repositories | Enterprise-Repository von Proxmox VE entfernen
+      ansible.builtin.deb822_repository:
+        name: "{{ proxmox_basics_enterprise_repository_name }}"
+        state: absent
+      register: _proxmox_basics_enterprise_removed
+
+    - name: repositories | No-Subscription-Repository von Proxmox VE anlegen
+      ansible.builtin.deb822_repository:
+        name: "{{ proxmox_basics_no_subscription_repository_name }}"
+        types:
+          - deb
+        uris: "{{ proxmox_basics_no_subscription_uris }}"
+        suites:
+          - "{{ ansible_facts.distribution_release }}"
+        components: "{{ proxmox_basics_no_subscription_components }}"
+        signed_by: "{{ proxmox_basics_keyring }}"
+        state: present
+      register: _proxmox_basics_no_subscription
+
+    - name: repositories | Ceph-Quelldatei prüfen
+      ansible.builtin.stat:
+        path: "/etc/apt/sources.list.d/{{ proxmox_basics_ceph_repository_name }}.sources"
+        get_checksum: false
+      register: _proxmox_basics_ceph_stat
+
+    - name: repositories | Ceph-Quelldatei einlesen
+      ansible.builtin.slurp:
+        src: "{{ _proxmox_basics_ceph_stat.stat.path }}"
+      register: _proxmox_basics_ceph_slurp
+      when: _proxmox_basics_ceph_stat.stat.exists
+
+    - name: repositories | Ceph-Quelle auswerten
+      vars:
+        _content: "{{ (_proxmox_basics_ceph_slurp.content | b64decode) if _proxmox_basics_ceph_stat.stat.exists else '' }}"
+      ansible.builtin.set_fact:
+        _proxmox_basics_ceph_enterprise: "{{ _content is search('enterprise\\.proxmox\\.com') }}"
+        # Vorhandenes Release (z. B. ceph-squid) behalten, sonst den Standard aus den defaults
+        _proxmox_basics_ceph_release: >-
+          {{ _content | regex_search('(?<=/debian/ceph-)[a-z]+') or proxmox_basics_ceph_release }}
+
+    # Gleiche Begründung wie beim Enterprise-Repository von Proxmox VE. ceph.sources ist keine
+    # Conffile, wird aber von "pveceph install" und dem Ceph-Assistenten neu geschrieben.
+    - name: repositories | Enterprise-Repository von Ceph entfernen
+      ansible.builtin.deb822_repository:
+        name: "{{ proxmox_basics_ceph_repository_name }}"
+        state: absent
+      register: _proxmox_basics_ceph_removed
+      when:
+        - _proxmox_basics_ceph_enterprise | bool
+        - not (proxmox_basics_ceph_no_subscription | bool)
+
+    - name: repositories | No-Subscription-Repository von Ceph anlegen
+      ansible.builtin.deb822_repository:
+        name: "{{ proxmox_basics_ceph_repository_name }}"
+        types:
+          - deb
+        uris:
+          - "{{ proxmox_basics_ceph_no_subscription_uri_base }}/ceph-{{ _proxmox_basics_ceph_release }}"
+        suites:
+          - "{{ ansible_facts.distribution_release }}"
+        components: "{{ proxmox_basics_ceph_no_subscription_components }}"
+        signed_by: "{{ proxmox_basics_keyring }}"
+        state: present
+      register: _proxmox_basics_ceph_no_subscription
+      when: proxmox_basics_ceph_no_subscription | bool
+
+# Erst nach allen Änderungen an den Repositories. Wurde etwas geändert, sofort aktualisieren
+# (cache_valid_time 0), sonst nur, wenn die Paketlisten älter als cache_valid_time sind.
+- name: repositories | Paketlisten aktualisieren
+  vars:
+    _changed: >-
+      {{ [_proxmox_basics_legacy_lines, _proxmox_basics_legacy_removed, _proxmox_basics_modernized_removed,
+          _proxmox_basics_enterprise_removed | default({}), _proxmox_basics_no_subscription | default({}),
+          _proxmox_basics_ceph_removed | default({}), _proxmox_basics_ceph_no_subscription | default({})]
+         | map(attribute='changed', default=false) | select | list | length > 0 }}
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: "{{ 0 if _changed | bool else proxmox_basics_apt_cache_valid_time }}"
