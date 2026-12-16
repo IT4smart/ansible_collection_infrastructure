@@ -17,10 +17,14 @@ Proxmox VE 8 (Debian 12) is not supported: it reached end of life in August 2026
 [Proxmox VE FAQ](https://pve.proxmox.com/pve-docs/chapter-pve-faq.html), and it uses the one-line
 repository format. Upgrade such hosts to Proxmox VE 9 first.
 
-Requirements on the target: `python3-debian` (for `ansible.builtin.deb822_repository`, needs
-ansible-core 2.15 or later) and `python3-apt`. The official Proxmox VE ISO installs both. The role
-installs `python3-debian` if it is missing. The Proxmox archive keyring is expected at
-`proxmox_basics_keyring`; the ISO installs it as well.
+## Requirements
+
+- **Control node: ansible-core 2.15 or later** (`min_ansible_version` in `meta/main.yml`),
+  because `ansible.builtin.deb822_repository` was added in 2.15.
+- Target: Proxmox VE 9 or later, with `python3-debian` (for `deb822_repository`) and `python3-apt`.
+  The official Proxmox VE ISO installs both; the role installs `python3-debian` if it is missing.
+- Target: the Proxmox archive keyring at `proxmox_basics_keyring`, also installed by the ISO.
+- Facts must be gathered (the suite comes from `ansible_distribution_release`).
 
 ## What the role changes
 

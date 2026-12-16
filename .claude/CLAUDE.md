@@ -13,7 +13,7 @@ playbooks, and those playbooks supply hosts, credentials and network data.
 | `roles/os_patching/` | Patching. Debian: `apt upgrade`, reboot when `/var/run/reboot-required` exists. Windows: disables automatic updates, then searches for and installs updates (`category_names: '*'`, `skip_optional: true`). There is a Molecule scenario stub (driver `molecule-proxmox`). |
 | `roles/proxmox_iso/` | Builds an unattended Proxmox VE installer ISO on localhost (`answer.toml` + `proxmox-auto-install-assistant`). Asserts its required variables first. Root SSH keys come only from `proxmox_iso_root_ssh_keys` (empty by default). |
 | `roles/vm_pve/` | **Deprecated.** Clones and configures a VM with `community.general.proxmox_kvm`. Fix bugs only; add no new features. |
-| `meta/runtime.yml` | `requires_ansible: '>=2.13'` |
+| `meta/runtime.yml` | `requires_ansible: '>=2.15'` (`ansible.builtin.deb822_repository` in `proxmox_basics`) |
 | `.devcontainer/` | Python 3.11 image, `ansible==7.7.0` (core 2.14), `ansible-lint==6.22.2`, molecule. Host `~/.ssh` is mounted read-only. |
 | `.github/workflows/ansible-lint.yml` | CI: yamllint and ansible-lint on `roles/`, Python 3.10 and 3.11. |
 

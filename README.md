@@ -1,6 +1,10 @@
 # ansible_collection_infrastructure
 Ansible Collection Infrastructure
 
+## Requirements
+- ansible-core 2.15 or later (`meta/runtime.yml`). `proxmox_basics` uses
+  `ansible.builtin.deb822_repository`, which was added in ansible-core 2.15.
+
 ## Roles
 | Name | Description |
 | ---- | ----------- |
