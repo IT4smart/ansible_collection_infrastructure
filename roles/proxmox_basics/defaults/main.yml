@@ -1,0 +1,2 @@
+# Hinweis "No valid subscription" in der Proxmox-Weboberfläche entfernen
+proxmox_basics_remove_subscription_banner: true

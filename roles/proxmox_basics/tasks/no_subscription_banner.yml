@@ -1,0 +1,21 @@
+- name: no_subscription_banner | Install banner removal script
+  ansible.builtin.template:
+    src: proxmox-remove-subscription-banner.sh.j2
+    dest: /usr/local/sbin/proxmox-remove-subscription-banner
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: no_subscription_banner | Install apt hook to keep the patch after updates
+  ansible.builtin.template:
+    src: no-subscription-banner.apt.j2
+    dest: /etc/apt/apt.conf.d/99-no-subscription-banner
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: no_subscription_banner | Remove subscription banner from web UI
+  ansible.builtin.command: /usr/local/sbin/proxmox-remove-subscription-banner
+  register: _proxmox_basics_banner_result
+  changed_when: "'patched' in _proxmox_basics_banner_result.stdout"
+  notify: Restart pveproxy
