@@ -1,0 +1,27 @@
+- name: Set hostname
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname_short }}"
+
+- name: Remove PVE Enterprise repository
+  ansible.builtin.apt_repository:
+    filename: pve-enterprise
+    repo: "deb https://enterprise.proxmox.com/debian/pve {{ ansible_distribution_release }} pve-enterprise"
+    update_cache: false
+    state: absent
+
+- name: Remove PVE Enterprise Ceph repository
+  ansible.builtin.apt_repository:
+    filename: ceph
+    repo: "deb https://enterprise.proxmox.com/debian/ceph-quincy {{ ansible_distribution_release }} enterprise"
+    update_cache: false
+    state: absent
+
+- name: Add PVE no subscription repository
+  ansible.builtin.apt_repository:
+    repo: "deb http://download.proxmox.com/debian/pve {{ ansible_distribution_release }} pve-no-subscription"
+    state: present
+    update_cache: false
+
+- name: Update package dependencies
+  ansible.builtin.apt:
+    update_cache: true
