@@ -4,6 +4,9 @@ Ansible Collection Infrastructure
 ## Requirements
 - ansible-core 2.15 or later (`meta/runtime.yml`). `proxmox_basics` uses
   `ansible.builtin.deb822_repository`, which was added in ansible-core 2.15.
+- `passlib` on the Ansible controller for `proxmox_iso` with the default
+  `proxmox_iso_root_password_hashed: true`. Since ansible-core 2.17 the `password_hash`
+  filter no longer falls back to Python's `crypt` module (`pip install passlib`).
 
 ## Roles
 | Name | Description |

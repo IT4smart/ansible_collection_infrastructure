@@ -37,6 +37,18 @@
     quiet: true
   delegate_to: "{{ proxmox_iso_build_host }}"
 
+# Der Hash wird auf dem Controller berechnet; ab ansible-core 2.17 nur noch mit passlib.
+# Eigene Prüfung mit Dummy-Wert, weil no_log beim Template-Task die Fehlermeldung verbirgt.
+- name: Check password hashing is available on the controller
+  ansible.builtin.assert:
+    that:
+      - "'proxmox_iso_check' | password_hash(proxmox_iso_root_password_hash_scheme) | length > 0"
+    fail_msg: >-
+      Der Filter password_hash ist auf dem Controller nicht nutzbar. Ab ansible-core 2.17
+      wird dafür passlib benötigt (pip install passlib).
+    quiet: true
+  when: proxmox_iso_root_password_hashed | bool
+
 - name: Download ISO
   ansible.builtin.get_url:
     url: "https://enterprise.proxmox.com/iso/proxmox-ve_{{ proxmox_iso_version }}.iso"
