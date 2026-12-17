@@ -62,6 +62,8 @@
     - name: Check embedded answer file content
       vars:
         _answer: "{{ proxmox_iso_answer_content.content | b64decode }}"
+        # Verify lädt die Rollen-Defaults nicht, daher default({})
+        _pinning: "{{ proxmox_iso_interface_names | default({}) }}"
       ansible.builtin.assert:
         that:
           - _answer is search('fqdn = "' ~ inventory_hostname ~ '"')
@@ -75,13 +77,19 @@
           - _answer is not search('root-password = ')
           - _answer is not search('root-ssh-keys')
           - _answer is search('filesystem = "ext4"')
+          # Kein "x if y else z": ansible-core setzt Bedingungen in {% if %} ein, dort ist das ungültig
+          # Plattform mit NIC-Pinning und Disk-Filter (pve9)
           - >-
-            (_answer is search('filter.ID_WWN_WITH_EXTENSION = "0x600062b200000000000000000000000a"')
-             and _answer is search('"02:00:00:00:01:00" = "lan0"')
-             and _answer is search('enabled = true')
-             and _answer is not search('disk-list'))
-            if proxmox_iso_interface_names is defined
-            else (_answer is search('disk-list = \\["sda"\\]') and _answer is not search('interface-name-pinning'))
+            _pinning | length == 0
+            or (_answer is search('filter.ID_WWN_WITH_EXTENSION = "0x600062b200000000000000000000000a"')
+                and _answer is search('"02:00:00:00:01:00" = "lan0"')
+                and _answer is search('enabled = true')
+                and _answer is not search('disk-list'))
+          # Plattform ohne Pinning mit Standard-Disk-Liste (pve8)
+          - >-
+            _pinning | length > 0
+            or (_answer is search('disk-list = \\["sda"\\]')
+                and _answer is not search('interface-name-pinning'))
         fail_msg: Die eingebettete Antwortdatei entspricht nicht den erwarteten Werten.
         quiet: true
       no_log: true
