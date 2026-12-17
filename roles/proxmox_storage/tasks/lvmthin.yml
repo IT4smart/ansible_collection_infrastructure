@@ -1,0 +1,129 @@
+# Eingaben vor jeder Änderung prüfen: falsche Geräte oder Namen können Daten zerstören.
+- name: lvmthin | Assert LVM thin definitions are valid
+  vars:
+    _all: "{{ proxmox_storage_lvmthin }}"
+    _ids: "{{ _all | map(attribute='storage', default='') | list }}"
+    _lvm_name: "^[A-Za-z0-9+_.][A-Za-z0-9+_.-]*$"
+    _pools: "{{ _all | map(attribute='vgname', default='') | zip(_all | map(attribute='thinpool', default='')) | map('join', '/') | list }}"
+    _devices: "{{ _all | selectattr('devices', 'defined') | map(attribute='devices') | list }}"
+  ansible.builtin.assert:
+    that:
+      - _ids | reject('match', '^[a-z][a-z0-9._-]*[a-z0-9]$') | list | length == 0
+      - _ids | unique | length == _ids | length
+      - not (_proxmox_storage_nfs_enabled | bool and proxmox_storage_name in _ids)
+      - _all | map(attribute='vgname', default='') | reject('match', _lvm_name) | list | length == 0
+      - _all | map(attribute='thinpool', default='') | reject('match', _lvm_name) | list | length == 0
+      - _pools | unique | length == _pools | length
+      - _devices | reject('string') | select('iterable') | list | length == _devices | length
+      - _devices | flatten | reject('match', '^/dev/') | list | length == 0
+    fail_msg: >-
+      proxmox_storage_lvmthin is invalid. Every entry needs a unique storage ID (lower case letters,
+      digits, "-", "_", "."; not the NFS storage name), a vgname and a thinpool (letters, digits,
+      "+", "_", ".", "-"), each vgname/thinpool pair only once, and "devices" must be a list of
+      paths below /dev.
+    quiet: true
+
+- name: lvmthin | Assert content types are valid
+  vars:
+    _raw: "{{ __proxmox_storage_lvmthin.content | default(['images', 'rootdir']) }}"
+    _content: "{{ _raw.split(',') if _raw is string else _raw }}"
+  ansible.builtin.assert:
+    that:
+      - _content | length > 0
+      - _content | reject('in', ['images', 'rootdir']) | list | length == 0
+    fail_msg: "Storage {{ __proxmox_storage_lvmthin.storage }}: content may contain images and rootdir only."
+    quiet: true
+  loop: "{{ proxmox_storage_lvmthin }}"
+  loop_control:
+    loop_var: __proxmox_storage_lvmthin
+    label: "{{ __proxmox_storage_lvmthin.storage }}"
+
+- name: lvmthin | Install LVM tools
+  ansible.builtin.apt:
+    name:
+      - lvm2
+      - thin-provisioning-tools
+    state: present
+
+- name: lvmthin | Get volume groups
+  ansible.builtin.command: vgs --reportformat json --options vg_name
+  register: _proxmox_storage_vgs
+  changed_when: false
+  check_mode: false
+
+# Nur fehlende VGs werden angelegt, bestehende nie verändert: community.general.lvg würde sonst
+# nicht aufgeführte PVs per "vgreduce --force" aus der VG entfernen.
+- name: lvmthin | Determine volume groups to create
+  vars:
+    _existing: "{{ (_proxmox_storage_vgs.stdout | from_json).report[0].vg | map(attribute='vg_name') | list }}"
+  ansible.builtin.set_fact:
+    _proxmox_storage_vgs_create: "{{ proxmox_storage_lvmthin | map(attribute='vgname') | unique | reject('in', _existing) | list }}"
+
+- name: lvmthin | Assert devices are given for new volume groups
+  vars:
+    _devices: >-
+      {{ proxmox_storage_lvmthin | selectattr('vgname', 'equalto', __proxmox_storage_vg)
+         | map(attribute='devices', default=[]) | flatten | unique | list }}
+  ansible.builtin.assert:
+    that: _devices | length > 0
+    fail_msg: >-
+      Volume group {{ __proxmox_storage_vg }} does not exist on {{ inventory_hostname }}.
+      Set "devices" in its proxmox_storage_lvmthin entry to create it.
+    quiet: true
+  loop: "{{ _proxmox_storage_vgs_create }}"
+  loop_control:
+    loop_var: __proxmox_storage_vg
+
+# community.general.lvg ruft "pvcreate -f" auf und würde vorhandene Daten überschreiben. Deshalb nur
+# Geräte ohne Signatur (Dateisystem, Partitionstabelle, RAID, LVM) zulassen. wipefs schlägt fehl,
+# wenn das Gerät nicht existiert.
+- name: lvmthin | Check devices for existing signatures
+  ansible.builtin.command:
+    argv: [wipefs, --no-act, --noheadings, --output, TYPE, "{{ __proxmox_storage_device }}"]
+  loop: >-
+    {{ proxmox_storage_lvmthin | selectattr('vgname', 'in', _proxmox_storage_vgs_create)
+       | map(attribute='devices', default=[]) | flatten | unique | list }}
+  loop_control:
+    loop_var: __proxmox_storage_device
+  register: _proxmox_storage_signatures
+  changed_when: false
+  check_mode: false
+
+- name: lvmthin | Assert devices are empty
+  vars:
+    _used: "{{ _proxmox_storage_signatures.results | rejectattr('stdout', 'equalto', '') | list }}"
+  ansible.builtin.assert:
+    that: _used | length == 0
+    fail_msg: >-
+      Refusing to create a volume group on devices that are not empty:
+      {% for _result in _used %}{{ _result.__proxmox_storage_device }} ({{ _result.stdout_lines | join(', ') }}){{ '' if loop.last else '; ' }}{% endfor %}.
+      Check that these are the right devices and wipe them manually (wipefs -a) first.
+    quiet: true
+
+- name: lvmthin | Create volume groups
+  community.general.lvg:
+    vg: "{{ __proxmox_storage_vg }}"
+    pvs: >-
+      {{ proxmox_storage_lvmthin | selectattr('vgname', 'equalto', __proxmox_storage_vg)
+         | map(attribute='devices', default=[]) | flatten | unique | list }}
+    state: present
+  loop: "{{ _proxmox_storage_vgs_create }}"
+  loop_control:
+    loop_var: __proxmox_storage_vg
+
+# shrink: false, weil lvol eine Prozentangabe von FREE bei jedem Lauf neu berechnet und den Pool
+# sonst verkleinern wollte. Im Check-Mode fehlen neue VGs noch, die Pools darin werden übersprungen.
+- name: lvmthin | Create thin pools
+  community.general.lvol:
+    vg: "{{ __proxmox_storage_lvmthin.vgname }}"
+    thinpool: "{{ __proxmox_storage_lvmthin.thinpool }}"
+    size: "{{ __proxmox_storage_lvmthin.size | default(proxmox_storage_lvmthin_size) }}"
+    opts: >-
+      {{ ('--poolmetadatasize ' ~ __proxmox_storage_lvmthin.metadata_size)
+         if __proxmox_storage_lvmthin.metadata_size is defined else omit }}
+    shrink: false
+  loop: "{{ proxmox_storage_lvmthin }}"
+  loop_control:
+    loop_var: __proxmox_storage_lvmthin
+    label: "{{ __proxmox_storage_lvmthin.vgname }}/{{ __proxmox_storage_lvmthin.thinpool }}"
+  when: not (ansible_check_mode and __proxmox_storage_lvmthin.vgname in _proxmox_storage_vgs_create)

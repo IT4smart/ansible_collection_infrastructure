@@ -1,0 +1,32 @@
+# --- NFS-Storage (clusterweit) ---
+# Wird nur angelegt, wenn proxmox_storage_server und proxmox_storage_export gesetzt sind.
+
+# Storage-ID in Proxmox VE, eingehängt unter /mnt/pve/<ID>
+proxmox_storage_name: data
+# Einziger unterstützter Typ für diesen Storage
+proxmox_storage_type: nfs
+# NFS-Server (Hostname oder IP) und Export-Pfad, z. B. 10.0.0.10 und /export/pve
+proxmox_storage_server: ""
+proxmox_storage_export: ""
+# Inhaltstypen des NFS-Storage
+proxmox_storage_content: [iso, images, snippets]
+# NFS-Mount-Optionen
+proxmox_storage_options: "rw,rsize=1048576,wsize=1048576,hard,intr,async,noatime"
+
+# --- Lokale LVM-Thin-Pools ---
+# Jeder Eintrag legt (falls nötig) die Volume Group und den Thin Pool auf dem Host an und definiert
+# ihn als Storage vom Typ "lvmthin". Hostspezifisch, gehört in host_vars. Aufbau siehe README.md:
+#   - storage: local-thin2       # Storage-ID (Pflicht)
+#     vgname: vmdata             # Volume Group (Pflicht)
+#     thinpool: thin             # Name des Thin-Pool-LV (Pflicht)
+#     devices: [/dev/sdb]        # Nur nötig, wenn die VG noch nicht existiert; Geräte müssen leer sein
+#     size: 95%FREE              # Größe des Thin Pools (lvcreate -L bzw. -l)
+#     metadata_size: 1g          # Optional: Größe der Pool-Metadaten
+#     content: [images, rootdir] # Optional
+#     nodes: [pve1]              # Optional: Standard sind alle Hosts des Plays, die den Eintrag haben
+#     disable: false             # Optional
+proxmox_storage_lvmthin: []
+
+# Standardgröße eines neuen Thin Pools. Der Rest der VG bleibt frei, damit die Metadaten später
+# vergrößert werden können.
+proxmox_storage_lvmthin_size: 95%FREE

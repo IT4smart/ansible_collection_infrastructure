@@ -14,3 +14,4 @@ Ansible Collection Infrastructure
 | proxmox_iso | Build an unattended Proxmox VE installer ISO with a generated answer file. |
 | proxmox_basics | Baseline configuration of Proxmox VE 9 hosts: hostname, deb822 no-subscription repositories instead of the enterprise repositories, removes the "No valid subscription" banner from the web UI. See [roles/proxmox_basics/README.md](roles/proxmox_basics/README.md). |
 | proxmox_network | Host network (`/etc/network/interfaces`: bridges, bonds, VLANs, Open vSwitch) and SDN zones, VNets and subnets of Proxmox VE 9 hosts. See [roles/proxmox_network/README.md](roles/proxmox_network/README.md). |
+| proxmox_storage | NFS storage and local LVM thin pools (volume group, thin pool and `lvmthin` storage) of Proxmox VE 9 hosts. See [roles/proxmox_storage/README.md](roles/proxmox_storage/README.md). |

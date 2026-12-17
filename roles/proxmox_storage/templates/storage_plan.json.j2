@@ -1,0 +1,102 @@
+{#-
+  Führt den Sollzustand aller Hosts des Plays im selben Cluster zusammen (_proxmox_storage_wanted),
+  vergleicht ihn mit dem Ist-Zustand (pvesh get /storage) und gibt die nötigen pvesh-Aufrufe als
+  JSON-Liste aus: {action, path, args} bzw. {action: error, msg}.
+  Storages werden nur angelegt oder geändert, nie gelöscht.
+-#}
+{%- macro csv(value) -%}
+{{- ((value | string).split(',') | map('trim') | reject('equalto', '') | unique | sort | join(',')) -}}
+{%- endmacro -%}
+{#- Istwert eines Parameters so darstellen wie im Soll (Listen sortiert, disable als 0/1) -#}
+{%- macro current_value(current, key) -%}
+{%-   if key in ['content', 'nodes'] -%}{{ csv(current[key] | default('')) }}
+{%-   elif key == 'disable' -%}{{ '1' if current[key] | default(0) | int == 1 else '0' }}
+{%-   else -%}{{ current[key] | default('') }}
+{%-   endif -%}
+{%- endmacro -%}
+
+{%- set _plan = [] -%}
+{%- set _current_list = _proxmox_storage_current.stdout | from_json -%}
+{%- set _current = dict(_current_list | map(attribute='storage') | zip(_current_list)) -%}
+{%- set _wanted = ansible_play_hosts | map('extract', hostvars)
+      | selectattr('_proxmox_storage_scope', 'defined')
+      | selectattr('_proxmox_storage_scope', 'equalto', _proxmox_storage_scope)
+      | map(attribute='_proxmox_storage_wanted', default=[]) | flatten(levels=1) | list -%}
+
+{%- for _id in _wanted | map(attribute='storage') | unique -%}
+{%-   set _defs = _wanted | selectattr('storage', 'equalto', _id) | list -%}
+{%-   set _first = _defs | first -%}
+{#-   Alle Hosts eines Clusters teilen sich storage.cfg und müssen den Storage gleich definieren -#}
+{%-   set _differs = [] -%}
+{%-   for _def in _defs -%}
+{%-     if [_def.type, _def.fixed, _def.params, _def.nodes] | to_json(sort_keys=true)
+           != [_first.type, _first.fixed, _first.params, _first.nodes] | to_json(sort_keys=true) -%}
+{%-       set _ = _differs.append(_def.host) -%}
+{%-     endif -%}
+{%-   endfor -%}
+{%-   if _differs | length > 0 -%}
+{%-     set _ = _plan.append({'action': 'error', 'msg': 'Storage ' ~ _id ~ ' is defined differently on '
+          ~ _first.host ~ ' and ' ~ _differs | join(', ')
+          ~ '. All nodes of a cluster share the storage configuration; use the same settings or another storage ID.'}) -%}
+{%-   else -%}
+{%-     set _cur = _current[_id] | default(none) -%}
+{#-     Knotenliste: "local" = alle Hosts mit diesem Eintrag plus bereits eingetragene Knoten.
+        Ein bestehender Storage ohne Knotenliste (gilt für alle Knoten) bleibt unverändert. -#}
+{%-     if _first.nodes == 'unmanaged' -%}
+{%-       set _nodes = none -%}
+{%-     elif _first.nodes == 'local' -%}
+{%-       if _cur is none -%}
+{%-         set _nodes = csv(_defs | map(attribute='node') | join(',')) -%}
+{%-       elif _cur.nodes is defined -%}
+{%-         set _nodes = csv((_defs | map(attribute='node') | list + [_cur.nodes]) | join(',')) -%}
+{%-       else -%}
+{%-         set _nodes = none -%}
+{%-       endif -%}
+{%-     else -%}
+{%-       set _nodes = _first.nodes -%}
+{%-     endif -%}
+{%-     set _params = dict(_first.params) -%}
+{%-     if _nodes is not none -%}{%- set _ = _params.update({'nodes': _nodes}) -%}{%- endif -%}
+
+{%-     if _cur is none -%}
+{%-       set _args = ['--storage', _id, '--type', _first.type] -%}
+{%-       for _key, _value in (_first.fixed | dictsort) + (_params | dictsort) -%}
+{%-         if not (_key == 'disable' and _value == '0') -%}
+{%-           set _ = _args.extend(['--' ~ _key, _value | string]) -%}
+{%-         endif -%}
+{%-       endfor -%}
+{%-       set _ = _plan.append({'action': 'create', 'path': '/storage', 'args': _args}) -%}
+{%-     elif _cur.type != _first.type -%}
+{%-       set _ = _plan.append({'action': 'error', 'msg': 'Storage ' ~ _id ~ ' exists with type ' ~ _cur.type
+            ~ ', not ' ~ _first.type ~ '. Use another storage ID.'}) -%}
+{%-     else -%}
+{%-       set _fixed_diff = [] -%}
+{%-       for _key, _value in _first.fixed | dictsort -%}
+{%-         if current_value(_cur, _key) != _value | string -%}
+{%-           set _ = _fixed_diff.append(_key ~ ' is ' ~ current_value(_cur, _key) ~ ', not ' ~ _value) -%}
+{%-         endif -%}
+{%-       endfor -%}
+{%-       if _fixed_diff | length > 0 -%}
+{%-         set _ = _plan.append({'action': 'error', 'msg': 'Storage ' ~ _id ~ ': ' ~ _fixed_diff | join(', ')
+              ~ '. These settings cannot be changed; use another storage ID.'}) -%}
+{%-       else -%}
+{%-         set _args = [] -%}
+{%-         set _delete = [] -%}
+{%-         for _key, _value in _params | dictsort -%}
+{%-           if current_value(_cur, _key) != _value | string -%}
+{%-             if _key == 'disable' and _value == '0' -%}
+{%-               set _ = _delete.append('disable') -%}
+{%-             else -%}
+{%-               set _ = _args.extend(['--' ~ _key, _value | string]) -%}
+{%-             endif -%}
+{%-           endif -%}
+{%-         endfor -%}
+{%-         if _delete | length > 0 -%}{%- set _ = _args.extend(['--delete', _delete | join(',')]) -%}{%- endif -%}
+{%-         if _args | length > 0 -%}
+{%-           set _ = _plan.append({'action': 'set', 'path': '/storage/' ~ _id, 'args': _args}) -%}
+{%-         endif -%}
+{%-       endif -%}
+{%-     endif -%}
+{%-   endif -%}
+{%- endfor -%}
+{{- _plan | to_json -}}

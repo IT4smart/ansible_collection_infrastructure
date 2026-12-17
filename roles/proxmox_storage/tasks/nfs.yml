@@ -1,0 +1,22 @@
+- name: nfs | Assert NFS settings are valid
+  ansible.builtin.assert:
+    that:
+      - proxmox_storage_type == 'nfs'
+      - proxmox_storage_name is match('^[a-z][a-z0-9._-]*[a-z0-9]$')
+      - proxmox_storage_server | length > 0
+      - proxmox_storage_export is match('^/')
+      - proxmox_storage_content | length > 0
+    fail_msg: >-
+      NFS storage needs proxmox_storage_type "nfs", a valid storage ID in proxmox_storage_name
+      (lower case letters, digits, "-", "_", "."), proxmox_storage_server, an absolute
+      proxmox_storage_export and at least one entry in proxmox_storage_content.
+    quiet: true
+
+- name: nfs | Configure kernel for NFS
+  ansible.builtin.template:
+    src: 90-nfs_conf.j2
+    dest: /etc/sysctl.d/90-nfs.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Apply NFS sysctl settings
