@@ -16,26 +16,32 @@
 {%-   else -%}{{ value }}
 {%-   endif -%}
 {%- endmacro -%}
-{#- Parameter als pvesh-Argumente anhängen; Listen von Mappings (z. B. dhcp-range) als wiederholte Option -#}
-{%- macro add_args(target, item, exclude, only) -%}
+{#- Parameter als pvesh-Argumente (JSON-Liste); Listen von Mappings (z. B. dhcp-range) als wiederholte Option.
+    Makros geben ihr Ergebnis als JSON aus, statt eine übergebene Liste zu ändern: ab ansible-core 2.19
+    erhält ein Makro nur eine Kopie der Liste, Änderungen daran gehen verloren. -#}
+{%- macro args_json(item, exclude, only) -%}
+{%-   set _target = [] -%}
 {%-   for _key, _value in item.items() if _key not in exclude and (only is none or _key in only) -%}
 {%-     if _value is iterable and _value is not string and _value is not mapping
           and _value | select('mapping') | list | length > 0 -%}
 {%-       for _element in _value -%}
-{%-         set _ = target.extend(['--' ~ _key, norm(_element) | string]) -%}
+{%-         set _ = _target.extend(['--' ~ _key, norm(_element) | string]) -%}
 {%-       endfor -%}
 {%-     else -%}
-{%-       set _ = target.extend(['--' ~ _key, norm(_value) | string]) -%}
+{%-       set _ = _target.extend(['--' ~ _key, norm(_value) | string]) -%}
 {%-     endif -%}
 {%-   endfor -%}
+{{- _target | to_json -}}
 {%- endmacro -%}
-{#- Namen der Parameter sammeln, deren Sollwert vom Istwert abweicht -#}
-{%- macro add_changed_keys(target, item, current, exclude) -%}
+{#- Namen der Parameter, deren Sollwert vom Istwert abweicht (JSON-Liste) -#}
+{%- macro changed_keys_json(item, current, exclude) -%}
+{%-   set _target = [] -%}
 {%-   for _key, _value in item.items() if _key not in exclude -%}
 {%-     if norm(_value) != norm(current[_key] if _key in current else '') -%}
-{%-       set _ = target.append(_key) -%}
+{%-       set _ = _target.append(_key) -%}
 {%-     endif -%}
 {%-   endfor -%}
+{{- _target | to_json -}}
 {%- endmacro -%}
 
 {%- set _plan = [] -%}
@@ -66,16 +72,15 @@
 {%-     if _id not in _kind.current -%}
 {%-       set _ = _args.extend(['--' ~ _kind.id, _id]) -%}
 {%-       if _item.type is defined -%}{%- set _ = _args.extend(['--type', _item.type]) -%}{%- endif -%}
-{{-       add_args(_args, _item, _exclude, none) -}}
+{%-       set _ = _args.extend(args_json(_item, _exclude, none) | from_json) -%}
 {%-       set _ = _plan.append({'action': 'create', 'path': _kind.path, 'args': _args}) -%}
 {%-     elif _item.type is defined and _kind.current[_id].type is defined and _item.type != _kind.current[_id].type -%}
 {%-       set _ = _plan.append({'action': 'error', 'msg': 'SDN ' ~ _kind.id ~ ' ' ~ _id ~ ' has type '
             ~ _kind.current[_id].type ~ ', not ' ~ _item.type ~ '. The type cannot be changed; delete it first (state: absent).'}) -%}
 {%-     else -%}
-{%-       set _keys = [] -%}
-{{-       add_changed_keys(_keys, _item, _kind.current[_id], _exclude) -}}
+{%-       set _keys = changed_keys_json(_item, _kind.current[_id], _exclude) | from_json -%}
 {%-       if _keys | length > 0 -%}
-{{-         add_args(_args, _item, _exclude, _keys) -}}
+{%-         set _ = _args.extend(args_json(_item, _exclude, _keys) | from_json) -%}
 {%-         set _ = _plan.append({'action': 'set', 'path': _kind.path ~ '/' ~ _id, 'args': _args}) -%}
 {%-       endif -%}
 {%-     endif -%}
@@ -90,13 +95,12 @@
 {%-   set _args = [] -%}
 {%-   if _key not in _subnets -%}
 {%-     set _ = _args.extend(['--subnet', _item.subnet, '--type', 'subnet']) -%}
-{{-     add_args(_args, _item, _exclude, none) -}}
+{%-     set _ = _args.extend(args_json(_item, _exclude, none) | from_json) -%}
 {%-     set _ = _plan.append({'action': 'create', 'path': _path, 'args': _args}) -%}
 {%-   else -%}
-{%-     set _keys = [] -%}
-{{-     add_changed_keys(_keys, _item, _subnets[_key], _exclude) -}}
+{%-     set _keys = changed_keys_json(_item, _subnets[_key], _exclude) | from_json -%}
 {%-     if _keys | length > 0 -%}
-{{-       add_args(_args, _item, _exclude, _keys) -}}
+{%-       set _ = _args.extend(args_json(_item, _exclude, _keys) | from_json) -%}
 {%-       set _ = _plan.append({'action': 'set', 'path': _path ~ '/' ~ _subnets[_key].subnet, 'args': _args}) -%}
 {%-     endif -%}
 {%-   endif -%}
