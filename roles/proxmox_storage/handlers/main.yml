@@ -1,0 +1,3 @@
+- name: Apply NFS sysctl settings
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/90-nfs.conf
+  changed_when: true

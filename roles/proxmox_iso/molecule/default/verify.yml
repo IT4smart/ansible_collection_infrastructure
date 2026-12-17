@@ -1,0 +1,92 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Stat generated answer file
+      ansible.builtin.stat:
+        path: /tmp/answer.toml
+      register: proxmox_iso_answer_stat
+
+    - name: Check answer file is only readable by its owner
+      ansible.builtin.assert:
+        that:
+          - proxmox_iso_answer_stat.stat.exists
+          - proxmox_iso_answer_stat.stat.mode == '0600'
+        quiet: true
+
+    - name: Stat custom ISO
+      ansible.builtin.stat:
+        path: /tmp/custom-install.iso
+        get_checksum: false
+      register: proxmox_iso_iso_stat
+
+    - name: Check custom ISO was built
+      ansible.builtin.assert:
+        that:
+          - proxmox_iso_iso_stat.stat.exists
+          - proxmox_iso_iso_stat.stat.size > 500 * 1024 * 1024
+        fail_msg: /tmp/custom-install.iso fehlt oder ist zu klein.
+        quiet: true
+
+    - name: Remove previously extracted answer file
+      ansible.builtin.file:
+        path: /tmp/molecule-answer-from-iso.toml
+        state: absent
+
+    # Prüft, dass prepare-iso die Antwortdatei tatsächlich ins ISO eingebettet hat
+    - name: Extract embedded answer file from ISO
+      ansible.builtin.command:
+        argv:
+          - xorriso
+          - -osirrox
+          - "on"
+          - -indev
+          - /tmp/custom-install.iso
+          - -extract
+          - /answer.toml
+          - /tmp/molecule-answer-from-iso.toml
+      changed_when: false
+
+    - name: Validate embedded answer file
+      ansible.builtin.command: proxmox-auto-install-assistant validate-answer /tmp/molecule-answer-from-iso.toml
+      changed_when: false
+
+    # Enthält das Root-Passwort
+    - name: Read embedded answer file
+      ansible.builtin.slurp:
+        src: /tmp/molecule-answer-from-iso.toml
+      register: proxmox_iso_answer_content
+      no_log: true
+
+    - name: Check embedded answer file content
+      vars:
+        _answer: "{{ proxmox_iso_answer_content.content | b64decode }}"
+      ansible.builtin.assert:
+        that:
+          - _answer is search('fqdn = "' ~ inventory_hostname ~ '"')
+          - _answer is search('cidr = "' ~ proxmox_iso_management_ip ~ '/24"')
+          - _answer is search('gateway = "192.0.2.1"')
+          - _answer is search('dns = "192.0.2.53"')
+          - _answer is search('filter.ID_NET_NAME_MAC = "[*]' ~ (proxmox_iso_management_mac_address | replace(':', '')) ~ '"')
+          - _answer is search('keyboard = "de"')
+          - _answer is search('timezone = "Europe/Berlin"')
+          - _answer is search('root-password-hashed = "[$]6[$][^"]+"')
+          - _answer is not search('root-password = ')
+          - _answer is not search('root-ssh-keys')
+          - _answer is search('filesystem = "ext4"')
+          - >-
+            (_answer is search('filter.ID_WWN_WITH_EXTENSION = "0x600062b200000000000000000000000a"')
+             and _answer is search('"02:00:00:00:01:00" = "lan0"')
+             and _answer is search('enabled = true')
+             and _answer is not search('disk-list'))
+            if proxmox_iso_interface_names is defined
+            else (_answer is search('disk-list = \\["sda"\\]') and _answer is not search('interface-name-pinning'))
+        fail_msg: Die eingebettete Antwortdatei entspricht nicht den erwarteten Werten.
+        quiet: true
+      no_log: true
+
+    - name: Remove extracted answer file
+      ansible.builtin.file:
+        path: /tmp/molecule-answer-from-iso.toml
+        state: absent

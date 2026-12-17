@@ -1,0 +1,12 @@
+# Alte Einzeilen-Einträge (Format "deb ...") aus früheren Läufen dieser Rolle oder aus PVE 8:
+# Enterprise-Repositories (pve-enterprise, ceph-*) und pve-no-subscription per HTTP oder HTTPS.
+# Andere Einträge (z. B. pve-test oder Ceph no-subscription) bleiben unberührt.
+_proxmox_basics_legacy_line_regex: >-
+  ^\s*deb\s+(\[[^]]*\]\s+)?(https://enterprise\.proxmox\.com/debian/(pve|ceph-[a-z]+)\s|https?://download\.proxmox\.com/debian/pve\s+\S+\s+pve-no-subscription(\s|$))
+
+# Dateien, die frühere Läufe (ansible.builtin.apt_repository) oder PVE 8 angelegt haben.
+# Sie werden gelöscht, wenn sie nach dem Bereinigen leer sind.
+_proxmox_basics_legacy_list_files:
+  - /etc/apt/sources.list.d/pve-enterprise.list
+  - /etc/apt/sources.list.d/ceph.list
+  - /etc/apt/sources.list.d/download_proxmox_com_debian_pve.list

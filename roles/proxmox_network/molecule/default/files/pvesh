@@ -1,0 +1,136 @@
+#!/usr/bin/python3
+# Ersatz für pvesh im Molecule-Container (ohne Proxmox VE). Bildet nur die Pfade nach, die die Rolle
+# nutzt, mit dem Ausgabeformat von PVE 9 (pve-network): /cluster/status, /cluster/sdn/zones,
+# /cluster/sdn/vnets, /cluster/sdn/vnets/<vnet>/subnets und "set /cluster/sdn" (Apply).
+# Zustand in /var/lib/molecule-pvesh/state.json, jeder Aufruf wird in calls.log protokolliert.
+import json
+import os
+import sys
+
+STATE_DIR = "/var/lib/molecule-pvesh"
+STATE = os.path.join(STATE_DIR, "state.json")
+NODE = os.uname().nodename
+
+
+def load():
+    if os.path.exists(STATE):
+        with open(STATE, encoding="utf-8") as handle:
+            return json.load(handle)
+    return {"zones": {}, "vnets": {}, "subnets": {}}
+
+
+def save(state):
+    with open(STATE, "w", encoding="utf-8") as handle:
+        json.dump(state, handle, indent=1, sort_keys=True)
+
+
+def fail(message):
+    sys.stderr.write(message + "\n")
+    sys.exit(255)
+
+
+def value(raw):
+    # Die API liefert Zahlen als JSON-Zahlen (tag, mtu, vlanaware, snat)
+    return int(raw) if raw.isdigit() else raw
+
+
+def parse_options(args):
+    options = {}
+    rest = list(args)
+    while rest:
+        key = rest.pop(0)
+        if not key.startswith("--") or not rest:
+            fail("400 invalid argument " + key)
+        key, raw = key[2:], rest.pop(0)
+        if key == "output-format":
+            continue
+        if key == "dhcp-range":
+            options.setdefault(key, []).append(dict(part.split("=", 1) for part in raw.split(",")))
+        else:
+            options[key] = value(raw)
+    return options
+
+
+def main():
+    os.makedirs(STATE_DIR, exist_ok=True)
+    with open(os.path.join(STATE_DIR, "calls.log"), "a", encoding="utf-8") as log:
+        log.write(" ".join(sys.argv[1:]) + "\n")
+    if len(sys.argv) < 3:
+        fail("usage: pvesh <get|create|set|delete> <path> [options]")
+    action, path, options = sys.argv[1], sys.argv[2].rstrip("/"), parse_options(sys.argv[3:])
+    parts = path.strip("/").split("/")
+    state = load()
+
+    if action == "get" and path == "/cluster/status":
+        print(json.dumps([{"type": "node", "name": NODE, "local": 1, "online": 1, "id": "node/" + NODE}]))
+        return
+    if action == "set" and path == "/cluster/sdn":
+        return
+    if parts[:2] != ["cluster", "sdn"] or len(parts) < 3:
+        fail("501 path not implemented in stub: " + path)
+
+    # /cluster/sdn/vnets/<vnet>/subnets[/<id>]
+    if len(parts) >= 5 and parts[2] == "vnets" and parts[4] == "subnets":
+        vnet = parts[3]
+        if vnet not in state["vnets"]:
+            fail("400 vnet '%s' does not exist" % vnet)
+        subnets = state["subnets"]
+        if action == "get" and len(parts) == 5:
+            print(json.dumps([s for s in subnets.values() if s["vnet"] == vnet]))
+        elif action == "create" and len(parts) == 5:
+            network, mask = options.pop("subnet").split("/")
+            zone = state["vnets"][vnet]["zone"]
+            subnet_id = "%s-%s-%s" % (zone, network, mask)
+            if subnet_id in subnets:
+                fail("400 subnet '%s' already exists" % subnet_id)
+            options.update({"subnet": subnet_id, "cidr": "%s/%s" % (network, mask), "network": network,
+                            "mask": mask, "vnet": vnet, "zone": zone, "digest": "stub"})
+            subnets[subnet_id] = options
+        elif action in ("set", "delete") and len(parts) == 6:
+            if parts[5] not in subnets:
+                fail("400 subnet '%s' does not exist" % parts[5])
+            if action == "set":
+                subnets[parts[5]].update(options)
+            else:
+                del subnets[parts[5]]
+        else:
+            fail("501 not implemented in stub: %s %s" % (action, path))
+        save(state)
+        return
+
+    kind = parts[2]
+    if kind not in ("zones", "vnets"):
+        fail("501 path not implemented in stub: " + path)
+    id_key = kind[:-1]
+    objects = state[kind]
+    if action == "get" and len(parts) == 3:
+        print(json.dumps(list(objects.values())))
+        return
+    if action == "create" and len(parts) == 3:
+        object_id = options.get(id_key)
+        if object_id in objects:
+            fail("400 %s '%s' already exists" % (id_key, object_id))
+        if kind == "vnets" and options.get("zone") not in state["zones"]:
+            fail("400 zone '%s' does not exist" % options.get("zone"))
+        options["digest"] = "stub"
+        objects[object_id] = options
+    elif action in ("set", "delete") and len(parts) == 4:
+        object_id = parts[3]
+        if object_id not in objects:
+            fail("400 %s '%s' does not exist" % (id_key, object_id))
+        if action == "set":
+            if "type" in options:
+                fail("400 type cannot be changed")
+            objects[object_id].update(options)
+        else:
+            if kind == "zones" and any(v["zone"] == object_id for v in state["vnets"].values()):
+                fail("400 zone '%s' is used by a vnet" % object_id)
+            if kind == "vnets" and any(s["vnet"] == object_id for s in state["subnets"].values()):
+                fail("400 vnet '%s' has subnets" % object_id)
+            del objects[object_id]
+    else:
+        fail("501 not implemented in stub: %s %s" % (action, path))
+    save(state)
+
+
+main()

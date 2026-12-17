@@ -1,0 +1,27 @@
+# Nur Proxmox VE 9 oder neuer (Debian 13 "trixie"), wie proxmox_basics und proxmox_network
+- name: Assert Proxmox VE 9 or later
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == 'Debian'
+      - ansible_facts.distribution_major_version | int >= 13
+    fail_msg: >-
+      The role proxmox_storage supports Proxmox VE 9 or later (Debian 13 "trixie" or later) only.
+      Found: {{ ansible_facts.distribution | default('unknown') }}
+      {{ ansible_facts.distribution_version | default('') }} ({{ ansible_facts.distribution_release | default('') }}).
+    quiet: true
+
+- name: Determine which storage types to configure
+  ansible.builtin.set_fact:
+    _proxmox_storage_nfs_enabled: "{{ proxmox_storage_server | length > 0 or proxmox_storage_export | length > 0 }}"
+
+- name: Prepare host for NFS storage
+  ansible.builtin.include_tasks: nfs.yml
+  when: _proxmox_storage_nfs_enabled | bool
+
+- name: Create local LVM thin pools
+  ansible.builtin.include_tasks: lvmthin.yml
+  when: proxmox_storage_lvmthin | length > 0
+
+- name: Define storages in Proxmox VE
+  ansible.builtin.include_tasks: storage.yml
+  when: _proxmox_storage_nfs_enabled | bool or proxmox_storage_lvmthin | length > 0

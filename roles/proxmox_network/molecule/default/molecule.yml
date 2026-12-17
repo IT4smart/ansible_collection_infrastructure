@@ -1,0 +1,36 @@
+---
+# Testet proxmox_network in einem Debian-13-Container. pvesh ist ein Stub (files/pvesh), der die
+# SDN-API von PVE 9 nachbildet; "ifreload -a" läuft nicht (proxmox_network_apply: false), weil der
+# Container sein Netzwerk nicht ändern darf. Keine Zugangsdaten nötig.
+dependency:
+  name: galaxy
+  options:
+    requirements-file: requirements.yml
+driver:
+  name: docker
+platforms:
+  - name: pve9.molecule.test
+    hostname: pve9
+    image: docker.io/library/debian:trixie
+    pre_build_image: true
+    command: sleep infinity
+provisioner:
+  name: ansible
+verifier:
+  name: ansible
+scenario:
+  # check vor converge: Check-Mode auf einem frischen Host; check nach idempotence: zweiter Lauf
+  test_sequence:
+    - dependency
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - check
+    - verify
+    - cleanup
+    - destroy

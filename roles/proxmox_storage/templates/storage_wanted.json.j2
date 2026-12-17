@@ -1,0 +1,31 @@
+{#-
+  Sollzustand der Storage-Definitionen dieses Hosts als JSON-Liste. Je Eintrag:
+    storage, type, host, node
+    fixed:  Parameter, die sich nach dem Anlegen nicht mehr ändern lassen
+    params: Parameter, die per "pvesh set" angepasst werden (Listen bereits sortiert als a,b)
+    nodes:  "unmanaged" (Knotenliste nicht verwalten), "local" (alle Hosts mit diesem Eintrag)
+            oder eine sortierte Liste "pve1,pve2"
+-#}
+{%- macro csv(value) -%}
+{{- ((value.split(',') if value is string else value) | map('trim') | reject('equalto', '') | unique | sort | join(',')) -}}
+{%- endmacro -%}
+{%- set _wanted = [] -%}
+{%- if _proxmox_storage_nfs_enabled | bool -%}
+{%-   set _ = _wanted.append({
+        'storage': proxmox_storage_name, 'type': 'nfs',
+        'host': inventory_hostname, 'node': _proxmox_storage_node,
+        'fixed': {'export': proxmox_storage_export},
+        'params': {'server': proxmox_storage_server, 'content': csv(proxmox_storage_content),
+                   'options': proxmox_storage_options},
+        'nodes': 'unmanaged'}) -%}
+{%- endif -%}
+{%- for _item in proxmox_storage_lvmthin -%}
+{%-   set _ = _wanted.append({
+        'storage': _item.storage, 'type': 'lvmthin',
+        'host': inventory_hostname, 'node': _proxmox_storage_node,
+        'fixed': {'vgname': _item.vgname, 'thinpool': _item.thinpool},
+        'params': {'content': csv(_item.content | default(['images', 'rootdir'])),
+                   'disable': '1' if _item.disable | default(false) | bool else '0'},
+        'nodes': csv(_item.nodes) if _item.nodes is defined else 'local'}) -%}
+{%- endfor -%}
+{{- _wanted | to_json -}}

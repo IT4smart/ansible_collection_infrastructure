@@ -1,0 +1,55 @@
+# Quelle: https://enterprise.proxmox.com/iso/SHA256SUMS
+proxmox_iso_version: 9.3-1
+proxmox_iso_sha256: sha256:cc4fc97b9ac3a5712ad5b665195753571923a18e11f5c2ebb113fdc29a50bd36
+
+# Host, auf dem das ISO gebaut wird (benötigt proxmox-auto-install-assistant und xorriso,
+# für PVE 9 in der Version aus Debian 13 trixie / pve-no-subscription)
+proxmox_iso_build_host: localhost
+# Arbeitsverzeichnis auf dem Build-Host; das fertige ISO liegt danach in
+# {{ proxmox_iso_work_dir }}/{{ proxmox_iso_output_name }}
+proxmox_iso_work_dir: /tmp
+proxmox_iso_output_name: custom-install.iso
+
+# FQDN des Proxmox-Hosts. Standard ist der Inventarname; abweichend setzen, wenn
+# die Rolle über einen anderen Host (z. B. den iLO) ausgeführt wird.
+proxmox_iso_fqdn: "{{ inventory_hostname }}"
+
+# Root-Passwort nur als SHA-512-Crypt-Hash ins ISO schreiben (root-password-hashed),
+# damit das Klartext-Passwort nicht im ISO steht. false = Klartext (root-password).
+proxmox_iso_root_password_hashed: true
+# Verfahren und Runden für den Hash (Ansible-Filter password_hash). Mehr Runden
+# erschweren das Durchprobieren, falls das ISO in falsche Hände gerät.
+proxmox_iso_root_password_hash_scheme: sha512
+proxmox_iso_root_password_hash_rounds: 656000
+
+# Öffentliche SSH-Schlüssel für root, z. B. ["ssh-ed25519 AAAA... ansible"]. Leer = kein Schlüssel.
+proxmox_iso_root_ssh_keys: []
+
+# Pflichtvariablen ohne Default, werden vom Playbook/Inventory gesetzt (Passwort per ansible-vault):
+# proxmox_iso_root_password:          Root-Passwort des Proxmox-Hosts
+# proxmox_iso_management_ip:          IPv4-Adresse des Management-Interfaces, z. B. 10.1.0.10
+# proxmox_iso_management_subnetmask:  Präfixlänge (CIDR), z. B. 24 – keine Punktnotation
+# proxmox_iso_management_gateway:     IPv4-Adresse des Gateways
+# proxmox_iso_management_dns:         IPv4-Adresse des DNS-Servers
+# proxmox_iso_management_mac_address: MAC-Adresse der Management-NIC, z. B. aa:bb:cc:dd:ee:ff
+
+proxmox_iso_keyboard: de
+proxmox_iso_country: de
+proxmox_iso_mailto: root@localhost
+proxmox_iso_timezone: Europe/Berlin
+
+# Disk setup
+proxmox_iso_filesystem: ext4
+# Zieldisk: entweder Liste von Gerätenamen (nur der erste Eintrag wird bei ext4/xfs genutzt)
+proxmox_iso_disk_list: ["sda"]
+# ... oder udev-Filter (hat Vorrang vor disk_list), z. B. eindeutig über die WWN:
+#   {ID_WWN_WITH_EXTENSION: "0x600062b2..."}
+# Achtung: Bei ext4/xfs nimmt der Installer bei mehreren Treffern stillschweigend den ersten.
+proxmox_iso_disk_filter: {}
+
+# Feste Namen für Netzwerkkarten (PVE >= 9.1), MAC -> Name, z. B. {"aa:bb:cc:dd:ee:ff": "lan0"}.
+# Leer = kein Pinning. Bei aktivem Pinning erhalten nicht aufgeführte NICs den Namen nic<N>.
+proxmox_iso_interface_names: {}
+proxmox_iso_swap_size: 10
+proxmox_iso_max_root_size: 50
+proxmox_iso_min_free_size: 20

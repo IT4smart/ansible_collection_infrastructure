@@ -1,0 +1,24 @@
+# Nur Proxmox VE 9 oder neuer (Debian 13 "trixie"): PVE 9 legt die Repositories im deb822-Format an,
+# PVE 8 hat seit August 2026 keinen Support mehr (Proxmox-FAQ).
+- name: Proxmox VE 9 oder neuer voraussetzen
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == 'Debian'
+      - ansible_facts.distribution_major_version | int >= 13
+    fail_msg: >-
+      Die Rolle proxmox_basics unterstützt nur Proxmox VE 9 oder neuer (Debian 13 "trixie" oder neuer).
+      Gefunden: {{ ansible_facts.distribution | default('unbekannt') }}
+      {{ ansible_facts.distribution_version | default('') }} ({{ ansible_facts.distribution_release | default('') }}).
+      Proxmox VE 8 ist seit August 2026 ohne Support, bitte zuerst auf Proxmox VE 9 aktualisieren.
+    quiet: true
+
+- name: Hostnamen setzen
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname_short }}"
+
+- name: APT-Repositories einrichten
+  ansible.builtin.include_tasks: repositories.yml
+
+- name: Hinweis auf fehlende Subskription entfernen
+  ansible.builtin.include_tasks: no_subscription_banner.yml
+  when: proxmox_basics_remove_subscription_banner | bool
