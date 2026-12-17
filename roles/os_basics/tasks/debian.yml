@@ -1,27 +1,27 @@
-- name: Disable IPv6
+- name: debian | Disable IPv6
   ansible.builtin.template:
     src: 10-ipv6_conf.j2
     dest: /etc/sysctl.d/10-ipv6.conf
   become: true
   register: _result_ipv6
 
-- name: Apply sysctl changes
+- name: debian | Apply sysctl changes
   ansible.builtin.command: sysctl -p
   become: true
   when: _result_ipv6.changed
 
-- name: Set hostname
+- name: debian | Set hostname
   ansible.builtin.hostname:
     name: "{{ inventory_hostname_short }}"
     use: systemd
   become: true
   register: _result_hostname
 
-- name: Reboot if required
+- name: debian | Reboot if required
   ansible.builtin.reboot:
   when: _result_hostname.changed
 
-- name: Delete default user
+- name: debian | Delete default user
   ansible.builtin.user:
     name: "{{ item }}"
     state: absent
@@ -29,7 +29,7 @@
   become: true
   loop: "{{ os_basics_linux_default_users }}"
 
-- name: Allow default user sudo without password
+- name: debian | Allow default user sudo without password
   community.general.sudoers:
     name: "{{ os_basics_linux_default_user }}"
     user: "{{ os_basics_linux_default_user }}"
@@ -41,7 +41,7 @@
   when: os_basics_linux_default_user is defined
 
 # sshd übernimmt den ersten gefundenen Wert, daher ein Präfix vor 50-cloud-init.conf
-- name: Configure sshd keepalive
+- name: debian | Configure sshd keepalive
   ansible.builtin.template:
     src: sshd_keepalive_conf.j2
     dest: /etc/ssh/sshd_config.d/10-keepalive.conf
