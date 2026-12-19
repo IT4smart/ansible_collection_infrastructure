@@ -2,12 +2,14 @@
   ansible.builtin.template:
     src: 10-ipv6_conf.j2
     dest: /etc/sysctl.d/10-ipv6.conf
+    mode: "0644"
   become: true
   register: _result_ipv6
 
-- name: debian | Apply sysctl changes
+- name: debian | Apply sysctl changes # noqa: no-handler
   ansible.builtin.command: sysctl -p
   become: true
+  changed_when: false
   when: _result_ipv6.changed
 
 - name: debian | Set hostname
@@ -17,7 +19,7 @@
   become: true
   register: _result_hostname
 
-- name: debian | Reboot if required
+- name: debian | Reboot if required # noqa: no-handler
   ansible.builtin.reboot:
   when: _result_hostname.changed
 
