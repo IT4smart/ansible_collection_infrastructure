@@ -1,6 +1,6 @@
 # Eingaben vor jeder Änderung prüfen: eine fehlerhafte /etc/network/interfaces kann den Host vom
 # Netz trennen.
-- name: interfaces | Assert interface definitions are valid
+- name: interfaces | Assert interface definitions are valid # noqa: yaml[line-length]
   vars:
     _types: [eth, bond, bridge, vlan, ovs_bridge, ovs_bond, ovs_intport]
     _all: "{{ proxmox_network_interfaces }}"
