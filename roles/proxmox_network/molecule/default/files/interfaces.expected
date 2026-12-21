@@ -1,0 +1,44 @@
+
+auto lo
+iface lo inet loopback
+
+iface eno1 inet manual
+
+auto eno2
+iface eno2 inet manual
+
+auto eno3
+iface eno3 inet manual
+
+auto eno4
+iface eno4 inet manual
+	mtu 9000
+
+auto vmbr0
+iface vmbr0 inet static
+	address 192.0.2.10/24
+	gateway 192.0.2.1
+	bridge-ports eno1
+	bridge-stp off
+	bridge-fd 0
+#Management
+
+auto bond0
+iface bond0 inet manual
+	ovs_bonds eno2 eno3
+	ovs_type OVSBond
+	ovs_bridge vmbr1
+	ovs_options bond_mode=active-backup
+
+auto vmbr1
+iface vmbr1 inet manual
+	ovs_type OVSBridge
+	ovs_ports bond0
+
+auto vlan60
+iface vlan60 inet static
+	address 198.51.100.10/24
+	vlan-raw-device eno4
+	mtu 9000
+
+source /etc/network/interfaces.d/*

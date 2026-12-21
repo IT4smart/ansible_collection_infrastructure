@@ -1,0 +1,75 @@
+# Die SDN-Konfiguration liegt clusterweit in /etc/pve/sdn. pvesh läuft lokal als root, braucht also
+# weder API-Zugangsdaten noch eine TLS-Verbindung zur API.
+- name: sdn | Get cluster status
+  ansible.builtin.command: pvesh get /cluster/status --output-format json
+  register: _proxmox_network_cluster_status
+  changed_when: false
+  check_mode: false
+
+# Gleicher Cluster = gleicher Bereich; ein Knoten ohne Cluster ist sein eigener Bereich
+- name: sdn | Determine SDN scope of this node
+  ansible.builtin.set_fact:
+    _proxmox_network_sdn_scope: >-
+      {{ (_proxmox_network_cluster_status.stdout | from_json | selectattr('type', 'equalto', 'cluster')
+          | map(attribute='name') | map('regex_replace', '^', 'cluster:') | first)
+         | default('node:' ~ inventory_hostname, true) }}
+
+# Nur ein Knoten je Cluster ändert die SDN-Konfiguration, sonst legen mehrere Knoten dieselbe Zone
+# gleichzeitig an. Gewählt wird der erste Host des Plays im selben Bereich.
+- name: sdn | Elect one node per cluster to manage SDN
+  ansible.builtin.set_fact:
+    _proxmox_network_sdn_manager: >-
+      {{ ansible_play_hosts | map('extract', hostvars) | selectattr('_proxmox_network_sdn_scope', 'defined')
+         | selectattr('_proxmox_network_sdn_scope', 'equalto', _proxmox_network_sdn_scope)
+         | map(attribute='inventory_hostname') | first }}
+
+- name: sdn | Manage SDN configuration
+  when: _proxmox_network_sdn_manager == inventory_hostname
+  block:
+    - name: sdn | Get SDN zones
+      ansible.builtin.command: pvesh get /cluster/sdn/zones --output-format json
+      register: _proxmox_network_sdn_zones_current
+      changed_when: false
+      check_mode: false
+
+    - name: sdn | Get SDN VNets
+      ansible.builtin.command: pvesh get /cluster/sdn/vnets --output-format json
+      register: _proxmox_network_sdn_vnets_current
+      changed_when: false
+      check_mode: false
+
+    - name: sdn | Get SDN subnets
+      ansible.builtin.command:
+        argv: [pvesh, get, "/cluster/sdn/vnets/{{ __proxmox_network_vnet }}/subnets", --output-format, json]
+      loop: >-
+        {{ proxmox_network_sdn_subnets | map(attribute='vnet') | unique
+           | select('in', _proxmox_network_sdn_vnets_current.stdout | from_json | map(attribute='vnet') | list) | list }}
+      loop_control:
+        loop_var: __proxmox_network_vnet
+      register: _proxmox_network_sdn_subnets_current
+      changed_when: false
+      check_mode: false
+
+    # Vergleicht Soll und Ist und liefert die nötigen pvesh-Aufrufe in der richtigen Reihenfolge
+    # Je nach ansible-core-Version kommt das JSON als Text oder bereits als Liste zurück
+    - name: sdn | Calculate required changes
+      vars:
+        _plan: "{{ lookup('ansible.builtin.template', 'sdn_plan.json.j2') }}"
+      ansible.builtin.set_fact:
+        _proxmox_network_sdn_plan: "{{ _plan | from_json if _plan is string else _plan }}"
+
+    - name: sdn | Assert changes are possible
+      ansible.builtin.assert:
+        that: _proxmox_network_sdn_plan | selectattr('action', 'equalto', 'error') | list | length == 0
+        fail_msg: "{{ _proxmox_network_sdn_plan | selectattr('action', 'equalto', 'error') | map(attribute='msg') | join(' ') }}"
+        quiet: true
+
+    - name: sdn | Change SDN configuration
+      ansible.builtin.command:
+        argv: "{{ ['pvesh', __proxmox_network_change.action, __proxmox_network_change.path] + __proxmox_network_change.args }}"
+      loop: "{{ _proxmox_network_sdn_plan }}"
+      loop_control:
+        loop_var: __proxmox_network_change
+        label: "{{ __proxmox_network_change.action }} {{ __proxmox_network_change.path }} {{ __proxmox_network_change.args | join(' ') }}"
+      changed_when: true
+      notify: Apply SDN configuration

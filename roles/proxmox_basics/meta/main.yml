@@ -1,0 +1,18 @@
+galaxy_info:
+  role_name: proxmox_basics
+  namespace: it4smart
+  author: IT4smart GmbH
+  description: Baseline configuration of Proxmox VE 9 hosts (repositories, subscription banner)
+  company: IT4smart GmbH
+  license: GPL-3.0-only
+  # ansible.builtin.deb822_repository gibt es erst ab ansible-core 2.15
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - proxmox
+    - pve
+    - apt
+dependencies: []

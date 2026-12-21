@@ -1,0 +1,3 @@
+// {{ ansible_managed }}
+// Patch nach Updates von proxmox-widget-toolkit erneut anwenden
+DPkg::Post-Invoke { "/usr/local/sbin/proxmox-remove-subscription-banner >/dev/null || true"; };

@@ -1,6 +1,6 @@
 namespace: "it4smart"
 name: "infrastructure"
-version: "0.2.4"
+version: "0.3.0"
 readme: README.md
 authors:
   - hack3d (github.com/hack3d)
@@ -19,5 +19,5 @@ build_ignore:
 dependencies:
   community.general: ">=9.0.0,<=9.5.13"
   chocolatey.chocolatey: ">=1.5.0"
-  ansible.windows: ">=2.0.0,<=2.2.0"
+  ansible.windows: ">=2.0.0,<=2.8.0"
   community.windows: ">=2.0.0,<=2.4.0"

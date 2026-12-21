@@ -1,0 +1,51 @@
+# Eingaben vor jeder Änderung prüfen: eine fehlerhafte /etc/network/interfaces kann den Host vom
+# Netz trennen.
+- name: interfaces | Assert interface definitions are valid
+  vars:
+    _types: [eth, bond, bridge, vlan, ovs_bridge, ovs_bond, ovs_intport]
+    _all: "{{ proxmox_network_interfaces }}"
+    _names: "{{ _all | map(attribute='name', default='') | list }}"
+    _ovs_bridges: "{{ _all | selectattr('type', 'defined') | selectattr('type', 'equalto', 'ovs_bridge') | map(attribute='name') | list }}"
+    _ovs_members: "{{ _all | selectattr('type', 'defined') | selectattr('type', 'in', ['ovs_bond', 'ovs_intport']) | list }}"
+    _vlans: "{{ _all | selectattr('type', 'defined') | selectattr('type', 'equalto', 'vlan') | list }}"
+    _lists: "{{ _all | map('dict2items') | flatten | selectattr('key', 'in', ['ports', 'slaves']) | map(attribute='value') | list }}"
+  ansible.builtin.assert:
+    that:
+      - _all | length > 0
+      - _all | selectattr('address', 'defined') | list | length > 0 or _all | selectattr('method', 'defined') | selectattr('method', 'equalto', 'dhcp') | list | length > 0 # noqa: yaml[line-length]
+      - _names | select('equalto', '') | list | length == 0
+      - _names | unique | length == _names | length
+      - "'lo' not in _names"
+      - _all | map(attribute='type', default='eth') | reject('in', _types) | list | length == 0
+      - _ovs_members | map(attribute='bridge', default='') | reject('in', _ovs_bridges) | list | length == 0
+      - _vlans | rejectattr('raw_device', 'defined') | map(attribute='name') | reject('search', '\.') | list | length == 0
+      - _lists | reject('string') | select('iterable') | list | length == _lists | length
+      - _all | selectattr('gateway', 'defined') | list | length <= 1
+      - _all | selectattr('gateway6', 'defined') | list | length <= 1
+    fail_msg: >-
+      proxmox_network_interfaces is invalid. It must contain at least one interface with an address
+      (or method dhcp), unique names without "lo", types from {{ _types | join(', ') }}, a "bridge"
+      that names an ovs_bridge for every ovs_bond/ovs_intport, a raw_device for every vlan whose name
+      has no dot, lists for ports/slaves and at most one gateway and one gateway6.
+    quiet: true
+
+- name: interfaces | Install ifupdown2 and Open vSwitch if needed
+  ansible.builtin.apt:
+    name: >-
+      {{ ['ifupdown2']
+         + (['openvswitch-switch'] if proxmox_network_interfaces | selectattr('type', 'defined')
+            | selectattr('type', 'match', 'ovs_') | list | length > 0 else []) }}
+    state: present
+
+# ifquery meldet Parserfehler nur auf stderr (Exit-Code immer 0). "ifup -s" taugt nicht zur Prüfung,
+# weil es auch den Ist-Zustand bewertet (z. B. MTU eines Ports, der erst nach ifreload passt).
+- name: interfaces | Write /etc/network/interfaces
+  ansible.builtin.template:
+    src: interfaces.j2
+    dest: /etc/network/interfaces
+    owner: root
+    group: root
+    mode: "0644"
+    backup: "{{ proxmox_network_backup | bool }}"
+    validate: sh -c '! ifquery -a -i %s 2>&1 >/dev/null | grep -q "^error:"'
+  notify: Reload network interfaces

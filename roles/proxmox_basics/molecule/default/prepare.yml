@@ -1,0 +1,113 @@
+---
+# Bildet die APT-Quellen eines frisch installierten Proxmox VE 9.3 nach. Belegt durch die
+# Proxmox-Doku (Admin Guide, "Package Repositories"), das Conffile in pve-manager 9.3.1 und
+# /etc/apt/sources.list.d/ceph.sources im offiziellen ISO proxmox-ve_9.3-1.iso.
+# Die Container laufen als root, daher ohne become (die Debian-Images enthalten kein sudo).
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  tasks:
+    # Das ISO installiert python3, python3-apt, python3-debian und ca-certificates. python3-debian
+    # fehlt hier absichtlich, damit die Installation durch die Rolle mitgetestet wird.
+    - name: Install Python, python3-apt and CA certificates
+      ansible.builtin.raw: >-
+        if command -v python3 >/dev/null && [ -f /etc/ssl/certs/ca-certificates.crt ] && python3 -c 'import apt' 2>/dev/null; then
+          echo UNCHANGED;
+        else
+          apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3 python3-apt ca-certificates;
+        fi
+      register: _molecule_bootstrap
+      changed_when: "'UNCHANGED' not in _molecule_bootstrap.stdout"
+
+    # Beim ISO bereits vorhanden (Paket proxmox-archive-keyring)
+    - name: Download Proxmox archive keyring
+      ansible.builtin.get_url:
+        url: "{{ _molecule_proxmox_keyring_url }}"
+        dest: /usr/share/keyrings/proxmox-archive-keyring.gpg
+        checksum: "{{ _molecule_proxmox_keyring_checksum }}"
+        mode: "0644"
+
+    # Conffile von pve-manager 9.3.1, identisch mit der Proxmox-Doku
+    - name: Add PVE enterprise repository as shipped by pve-manager
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/pve-enterprise.sources
+        content: |
+          Types: deb
+          URIs: https://enterprise.proxmox.com/debian/pve
+          Suites: trixie
+          Components: pve-enterprise
+          Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+        mode: "0644"
+
+    # Aus dem ISO proxmox-ve_9.3-1.iso, identisch mit dem Enterprise-Beispiel der Proxmox-Doku
+    - name: Add Ceph enterprise repository as shipped by the PVE 9.3 ISO
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/ceph.sources
+        content: |
+          Types: deb
+          URIs: https://enterprise.proxmox.com/debian/ceph-tentacle
+          Suites: trixie
+          Components: enterprise
+          Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+        mode: "0644"
+
+    # Migration: Einträge, die frühere Läufe der Rolle (apt_repository) bzw. PVE 8 angelegt haben
+    - name: Add legacy one-line no-subscription repository of earlier role runs
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/download_proxmox_com_debian_pve.list
+        content: |
+          deb http://download.proxmox.com/debian/pve trixie pve-no-subscription
+        mode: "0644"
+
+    - name: Add legacy one-line file with Proxmox and other entries
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/molecule-mixed.list
+        content: |
+          # Dieser Kommentar muss erhalten bleiben
+          deb https://enterprise.proxmox.com/debian/ceph-quincy bookworm enterprise
+          deb https://download.proxmox.com/debian/pve trixie pve-no-subscription
+        mode: "0644"
+
+    # Ergebnis von "apt modernize-sources" auf einem aktualisierten Host
+    - name: Add modernized no-subscription file of earlier role runs
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/download_proxmox_com_debian_pve.sources
+        content: |
+          Types: deb
+          URIs: http://download.proxmox.com/debian/pve
+          Suites: trixie
+          Components: pve-no-subscription
+        mode: "0644"
+
+    # Ausschnitt aus proxmoxlib.js (proxmox-widget-toolkit), genug für den Patch des Hinweises
+    - name: Create proxmox-widget-toolkit directory
+      ansible.builtin.file:
+        path: /usr/share/javascript/proxmox-widget-toolkit
+        state: directory
+        mode: "0755"
+
+    - name: Add proxmoxlib.js excerpt
+      ansible.builtin.copy:
+        dest: /usr/share/javascript/proxmox-widget-toolkit/proxmoxlib.js
+        content: |
+                      if (res === null || res === undefined || !res || res
+                          .data.status.toLowerCase() !== 'active') {
+                          Ext.Msg.show({
+                              title: gettext('No valid subscription'),
+        mode: "0644"
+        force: false
+
+    # Ersatz für den Dienst pveproxy, den der Handler neu startet (kein systemd im Container)
+    - name: Create init script directory
+      ansible.builtin.file:
+        path: /etc/init.d
+        state: directory
+        mode: "0755"
+
+    - name: Add pveproxy init script stub
+      ansible.builtin.copy:
+        dest: /etc/init.d/pveproxy
+        content: |
+          #!/bin/sh
+          echo "pveproxy $1" >> /tmp/molecule-pveproxy.log
+        mode: "0755"

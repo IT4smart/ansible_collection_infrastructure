@@ -1,0 +1,99 @@
+- name: Check required variables
+  ansible.builtin.assert:
+    that:
+      - proxmox_iso_root_password is defined
+      - proxmox_iso_root_password | length > 0
+      - proxmox_iso_management_ip is defined
+      - proxmox_iso_management_ip is match('^(\\d{1,3}\\.){3}\\d{1,3}$')
+      - proxmox_iso_management_subnetmask is defined
+      - proxmox_iso_management_subnetmask | string is match('^\\d{1,2}$')
+      - (proxmox_iso_management_subnetmask | int) >= 1
+      - (proxmox_iso_management_subnetmask | int) <= 32
+      - proxmox_iso_management_gateway is defined
+      - proxmox_iso_management_gateway is match('^(\\d{1,3}\\.){3}\\d{1,3}$')
+      - proxmox_iso_management_dns is defined
+      - proxmox_iso_management_dns is match('^(\\d{1,3}\\.){3}\\d{1,3}$')
+      - proxmox_iso_management_mac_address is defined
+      - proxmox_iso_management_mac_address is match('^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$')
+      - proxmox_iso_fqdn is match('^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$')
+      - proxmox_iso_filesystem in ['ext4', 'xfs', 'zfs', 'btrfs']
+      - proxmox_iso_disk_filter is mapping
+      - proxmox_iso_disk_filter | length > 0 or proxmox_iso_disk_list | length > 0
+      - proxmox_iso_disk_filter.values() | map('string') | reject('match', '.+') | list | length == 0
+      - proxmox_iso_interface_names is mapping
+      - proxmox_iso_interface_names.keys() | reject('match', '^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$') | list | length == 0
+      # Regeln des Installers (pve-installer options.rs): 2-15 Zeichen, Buchstabe zuerst, kein bondN/vlanN/vmbrN
+      - proxmox_iso_interface_names.values() | reject('match', '^[a-z][a-z0-9_]{1,14}$') | list | length == 0
+      - proxmox_iso_interface_names.values() | select('match', '^(bond|vlan|vmbr)[0-9]+$') | list | length == 0
+      - proxmox_iso_interface_names.values() | unique | list | length == proxmox_iso_interface_names | length
+    fail_msg: >-
+      Pflichtvariablen für proxmox_iso fehlen oder sind ungültig. Benötigt werden
+      proxmox_iso_root_password, proxmox_iso_management_ip, proxmox_iso_management_subnetmask
+      (Präfixlänge 1-32), proxmox_iso_management_gateway, proxmox_iso_management_dns und
+      proxmox_iso_management_mac_address (siehe defaults/main.yml). Außerdem müssen proxmox_iso_fqdn
+      (FQDN), proxmox_iso_filesystem, die Zieldisk (proxmox_iso_disk_filter oder proxmox_iso_disk_list)
+      und proxmox_iso_interface_names (MAC -> Name, 2-15 Zeichen, a-z0-9_, nicht bondN/vlanN/vmbrN,
+      eindeutig) gültig sein.
+    quiet: true
+  delegate_to: "{{ proxmox_iso_build_host }}"
+
+# Der Hash wird auf dem Controller berechnet; ab ansible-core 2.17 nur noch mit passlib.
+# Eigene Prüfung mit Dummy-Wert, weil no_log beim Template-Task die Fehlermeldung verbirgt.
+- name: Check password hashing is available on the controller
+  ansible.builtin.assert:
+    that:
+      - "'proxmox_iso_check' | password_hash(proxmox_iso_root_password_hash_scheme) | length > 0"
+    fail_msg: >-
+      Der Filter password_hash ist auf dem Controller nicht nutzbar. Ab ansible-core 2.17
+      wird dafür passlib benötigt (pip install passlib).
+    quiet: true
+  when: proxmox_iso_root_password_hashed | bool
+
+- name: Download ISO
+  ansible.builtin.get_url:
+    url: "https://enterprise.proxmox.com/iso/proxmox-ve_{{ proxmox_iso_version }}.iso"
+    dest: "{{ proxmox_iso_work_dir }}/proxmox-ve_{{ proxmox_iso_version }}.iso"
+    checksum: "{{ proxmox_iso_sha256 }}"
+    mode: "0644"
+  delegate_to: "{{ proxmox_iso_build_host }}"
+
+# Enthält das Root-Passwort, daher nur für den Besitzer lesbar
+- name: Generate proxmox answer file
+  ansible.builtin.template:
+    src: answer_toml.j2
+    dest: "{{ proxmox_iso_work_dir }}/answer.toml"
+    mode: "0600"
+  no_log: true
+  delegate_to: "{{ proxmox_iso_build_host }}"
+
+- name: Validate answer file
+  ansible.builtin.command: proxmox-auto-install-assistant validate-answer {{ proxmox_iso_work_dir }}/answer.toml
+  register: proxmox_iso_validate_answer
+  changed_when: false
+  delegate_to: "{{ proxmox_iso_build_host }}"
+
+# prepare-iso erzeugt das ISO bei jedem Lauf neu
+- name: Build ISO
+  ansible.builtin.command:
+    argv:
+      - proxmox-auto-install-assistant
+      - prepare-iso
+      - proxmox-ve_{{ proxmox_iso_version }}.iso
+      - --fetch-from
+      - iso
+      - --answer-file
+      - answer.toml
+      - --output
+      - "{{ proxmox_iso_output_name }}"
+    chdir: "{{ proxmox_iso_work_dir }}"
+  changed_when: true
+  delegate_to: "{{ proxmox_iso_build_host }}"
+
+# Das ISO enthält die Antwortdatei (Root-Passwort bzw. dessen Hash)
+- name: Restrict permissions of the built ISO
+  ansible.builtin.file:
+    path: "{{ proxmox_iso_work_dir }}/{{ proxmox_iso_output_name }}"
+    mode: "0600"
+  delegate_to: "{{ proxmox_iso_build_host }}"
+  # Im Check-Mode wird kein ISO gebaut
+  when: not ansible_check_mode

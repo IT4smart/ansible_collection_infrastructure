@@ -1,0 +1,21 @@
+# Nur Proxmox VE 9 oder neuer (Debian 13 "trixie"), wie proxmox_basics. PVE 8 ist seit August 2026
+# ohne Support (Proxmox-FAQ).
+- name: Assert Proxmox VE 9 or later
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == 'Debian'
+      - ansible_facts.distribution_major_version | int >= 13
+    fail_msg: >-
+      The role proxmox_network supports Proxmox VE 9 or later (Debian 13 "trixie" or later) only.
+      Found: {{ ansible_facts.distribution | default('unknown') }}
+      {{ ansible_facts.distribution_version | default('') }} ({{ ansible_facts.distribution_release | default('') }}).
+    quiet: true
+
+- name: Configure host network interfaces
+  ansible.builtin.include_tasks: interfaces.yml
+  when: proxmox_network_manage_interfaces | bool
+
+- name: Configure SDN zones, VNets and subnets
+  ansible.builtin.include_tasks: sdn.yml
+  when: >-
+    (proxmox_network_sdn_zones + proxmox_network_sdn_vnets + proxmox_network_sdn_subnets) | length > 0

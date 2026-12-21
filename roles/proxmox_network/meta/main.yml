@@ -1,0 +1,19 @@
+galaxy_info:
+  role_name: proxmox_network
+  namespace: it4smart
+  author: IT4smart GmbH
+  description: Host network (/etc/network/interfaces) and SDN zones, VNets and subnets of Proxmox VE 9
+  company: IT4smart GmbH
+  license: GPL-3.0-only
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - proxmox
+    - pve
+    - network
+    - sdn
+    - openvswitch
+dependencies: []

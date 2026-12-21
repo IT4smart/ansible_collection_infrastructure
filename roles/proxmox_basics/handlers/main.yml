@@ -1,0 +1,4 @@
+- name: Dienst pveproxy neu starten
+  ansible.builtin.service:
+    name: pveproxy
+    state: restarted

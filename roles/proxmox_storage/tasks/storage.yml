@@ -1,0 +1,68 @@
+# Die Storage-Konfiguration liegt clusterweit in /etc/pve/storage.cfg. pvesh läuft lokal als root,
+# braucht also weder API-Zugangsdaten noch eine TLS-Verbindung zur API.
+- name: storage | Get cluster status
+  ansible.builtin.command: pvesh get /cluster/status --output-format json
+  register: _proxmox_storage_cluster_status
+  changed_when: false
+  check_mode: false
+
+# Gleicher Cluster = gleicher Bereich; ein Knoten ohne Cluster ist sein eigener Bereich.
+# Der Knotenname in Proxmox VE ist der lokale Eintrag vom Typ "node".
+- name: storage | Determine node name and storage scope
+  vars:
+    _status: "{{ _proxmox_storage_cluster_status.stdout | from_json }}"
+  ansible.builtin.set_fact:
+    _proxmox_storage_node: >-
+      {{ _status | selectattr('type', 'equalto', 'node') | selectattr('local', 'defined')
+         | selectattr('local', 'equalto', 1) | map(attribute='name') | first | default(ansible_facts.hostname, true) }}
+    _proxmox_storage_scope: >-
+      {{ (_status | selectattr('type', 'equalto', 'cluster') | map(attribute='name')
+          | map('regex_replace', '^', 'cluster:') | first) | default('node:' ~ inventory_hostname, true) }}
+
+# Sollzustand dieses Hosts; der verwaltende Knoten führt die Einträge aller Hosts zusammen
+- name: storage | Collect storage definitions of this host
+  vars:
+    _wanted: "{{ lookup('ansible.builtin.template', 'storage_wanted.json.j2') }}"
+  ansible.builtin.set_fact:
+    _proxmox_storage_wanted: "{{ _wanted | from_json if _wanted is string else _wanted }}"
+
+# Nur ein Knoten je Cluster ändert storage.cfg, sonst legen mehrere Knoten denselben Storage
+# gleichzeitig an oder überschreiben gegenseitig "nodes". Gewählt wird der erste Host im selben Bereich.
+- name: storage | Elect one node per cluster to manage storage definitions
+  ansible.builtin.set_fact:
+    _proxmox_storage_manager: >-
+      {{ ansible_play_hosts | map('extract', hostvars) | selectattr('_proxmox_storage_scope', 'defined')
+         | selectattr('_proxmox_storage_scope', 'equalto', _proxmox_storage_scope)
+         | map(attribute='inventory_hostname') | first }}
+
+- name: storage | Manage storage definitions
+  when: _proxmox_storage_manager == inventory_hostname
+  block:
+    - name: storage | Get storage definitions
+      ansible.builtin.command: pvesh get /storage --output-format json
+      register: _proxmox_storage_current
+      changed_when: false
+      check_mode: false
+
+    # Vergleicht Soll und Ist und liefert die nötigen pvesh-Aufrufe.
+    # Je nach ansible-core-Version kommt das JSON als Text oder bereits als Liste zurück.
+    - name: storage | Calculate required changes
+      vars:
+        _plan: "{{ lookup('ansible.builtin.template', 'storage_plan.json.j2') }}"
+      ansible.builtin.set_fact:
+        _proxmox_storage_plan: "{{ _plan | from_json if _plan is string else _plan }}"
+
+    - name: storage | Assert changes are possible
+      ansible.builtin.assert:
+        that: _proxmox_storage_plan | selectattr('action', 'equalto', 'error') | list | length == 0
+        fail_msg: "{{ _proxmox_storage_plan | selectattr('action', 'equalto', 'error') | map(attribute='msg') | join(' ') }}"
+        quiet: true
+
+    - name: storage | Change storage definitions
+      ansible.builtin.command:
+        argv: "{{ ['pvesh', __proxmox_storage_change.action, __proxmox_storage_change.path] + __proxmox_storage_change.args }}"
+      loop: "{{ _proxmox_storage_plan }}"
+      loop_control:
+        loop_var: __proxmox_storage_change
+        label: "{{ __proxmox_storage_change.action }} {{ __proxmox_storage_change.path }} {{ __proxmox_storage_change.args | join(' ') }}"
+      changed_when: true

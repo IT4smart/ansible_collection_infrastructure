@@ -1,0 +1,15 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Entfernt den Hinweis "No valid subscription" aus der Proxmox-Weboberfläche.
+# Wird von Ansible und nach jedem apt/dpkg-Lauf (apt-Hook) aufgerufen.
+set -eu
+
+JS=/usr/share/javascript/proxmox-widget-toolkit/proxmoxlib.js
+
+# Datei fehlt (z. B. während der Paketinstallation) oder ist bereits gepatcht
+[ -s "$JS" ] || exit 0
+grep -q "NoMoreNagging" "$JS" && exit 0
+grep -q "\.data\.status\.toLowerCase() !== 'active'" "$JS" || exit 0
+
+sed -i "s/\.data\.status\.toLowerCase() !== 'active'/.data.status.toLowerCase() === 'NoMoreNagging'/" "$JS"
+echo "patched"

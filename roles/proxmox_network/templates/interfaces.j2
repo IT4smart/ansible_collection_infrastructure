@@ -1,0 +1,93 @@
+# {{ ansible_managed }}
+{#
+  Aufbau und Einrückung (Tab) wie bei Proxmox VE, damit die Weboberfläche die Datei unverändert
+  anzeigt. Änderungen in der Weboberfläche werden beim nächsten Lauf der Rolle überschrieben.
+#}
+
+auto lo
+iface lo inet loopback
+{% for iface in proxmox_network_interfaces %}
+{%   set _type = iface.type | default('eth') %}
+{%   set _ovs = _type.startswith('ovs_') %}
+
+{%   if iface.auto | default(true) %}
+auto {{ iface.name }}
+{%   endif %}
+iface {{ iface.name }} inet {{ iface.method | default('static' if iface.address is defined else 'manual') }}
+{%   if iface.address is defined %}
+	address {{ iface.address }}
+{%   endif %}
+{%   if iface.gateway is defined %}
+	gateway {{ iface.gateway }}
+{%   endif %}
+{%   if _type == 'bond' %}
+	bond-slaves {{ iface.slaves | default([]) | join(' ') or 'none' }}
+	bond-miimon {{ iface.miimon | default(100) }}
+	bond-mode {{ iface.bond_mode | default('active-backup') }}
+{%     if iface.xmit_hash_policy is defined %}
+	bond-xmit-hash-policy {{ iface.xmit_hash_policy }}
+{%     endif %}
+{%     if iface.primary is defined %}
+	bond-primary {{ iface.primary }}
+{%     endif %}
+{%   elif _type == 'bridge' %}
+	bridge-ports {{ iface.ports | default([]) | join(' ') or 'none' }}
+	bridge-stp {{ 'on' if iface.stp | default(false) | bool else 'off' }}
+	bridge-fd {{ iface.fd | default(0) }}
+{%     if iface.vlan_aware | default(false) | bool %}
+	bridge-vlan-aware yes
+	bridge-vids {{ iface.vids | default('2-4094') }}
+{%     endif %}
+{%   elif _type == 'vlan' %}
+{%     if iface.raw_device is defined %}
+	vlan-raw-device {{ iface.raw_device }}
+{%     endif %}
+{%     if iface.vlan_id is defined %}
+	vlan-id {{ iface.vlan_id }}
+{%     endif %}
+{%   elif _type == 'ovs_bridge' %}
+{#     Bonds und interne Ports, die auf diese Bridge verweisen, gehören immer in ovs_ports #}
+{%     set _members = proxmox_network_interfaces | selectattr('type', 'defined')
+                      | selectattr('type', 'in', ['ovs_bond', 'ovs_intport'])
+                      | selectattr('bridge', 'equalto', iface.name) | map(attribute='name') | list %}
+{%     set _ports = (iface.ports | default([]) + _members) | unique %}
+	ovs_type OVSBridge
+{%     if _ports | length > 0 %}
+	ovs_ports {{ _ports | join(' ') }}
+{%     endif %}
+{%   elif _type == 'ovs_bond' %}
+	ovs_bonds {{ iface.slaves | default([]) | join(' ') }}
+	ovs_type OVSBond
+	ovs_bridge {{ iface.bridge }}
+	ovs_options {{ (['bond_mode=' ~ iface.bond_mode | default('active-backup')] + ([iface.ovs_options] if iface.ovs_options is defined else [])) | join(' ') }}
+{%   elif _type == 'ovs_intport' %}
+	ovs_type OVSIntPort
+	ovs_bridge {{ iface.bridge }}
+{%     if iface.tag is defined or iface.ovs_options is defined %}
+	ovs_options {{ ((['tag=' ~ iface.tag] if iface.tag is defined else []) + ([iface.ovs_options] if iface.ovs_options is defined else [])) | join(' ') }}
+{%     endif %}
+{%   endif %}
+{%   if iface.mtu is defined %}
+	{{ 'ovs_mtu' if _ovs else 'mtu' }} {{ iface.mtu }}
+{%   endif %}
+{%   for _key, _value in (iface.options | default({})).items() %}
+	{{ _key }} {{ _value | join(' ') if _value is iterable and _value is not string else _value }}
+{%   endfor %}
+{%   for _line in (iface.comment | default('')).splitlines() %}
+#{{ _line }}
+{%   endfor %}
+{%   if iface.address6 is defined or iface.method6 is defined %}
+
+iface {{ iface.name }} inet6 {{ iface.method6 | default('static') }}
+{%     if iface.address6 is defined %}
+	address {{ iface.address6 }}
+{%     endif %}
+{%     if iface.gateway6 is defined %}
+	gateway {{ iface.gateway6 }}
+{%     endif %}
+{%   endif %}
+{% endfor %}
+{% if proxmox_network_source_interfaces_d | bool %}
+
+source /etc/network/interfaces.d/*
+{% endif %}

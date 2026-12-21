@@ -1,0 +1,86 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read /etc/network/interfaces
+      ansible.builtin.slurp:
+        src: /etc/network/interfaces
+      register: _molecule_interfaces
+
+    # Erste Zeile ist "# {{ ansible_managed }}", der Text hängt von der Ansible-Konfiguration ab
+    - name: Check /etc/network/interfaces matches the expected file
+      vars:
+        _actual: "{{ _molecule_interfaces.content | b64decode }}"
+        _expected: "{{ lookup('ansible.builtin.file', 'interfaces.expected', rstrip=false) }}"
+      ansible.builtin.assert:
+        that:
+          - _actual is match('# ')
+          - _actual.split('\n', 1)[1] == _expected
+        fail_msg: "{{ _actual }}"
+        quiet: true
+
+    # Parserfehler meldet ifquery nur auf stderr
+    - name: Parse /etc/network/interfaces with ifupdown2
+      ansible.builtin.command: ifquery -a
+      register: _molecule_ifquery
+      changed_when: false
+
+    - name: Check ifupdown2 reports no errors
+      ansible.builtin.assert:
+        that: _molecule_ifquery.stderr is not search('error')
+        fail_msg: "{{ _molecule_ifquery.stderr }}"
+        quiet: true
+
+    - name: Check Open vSwitch is installed
+      ansible.builtin.package_facts:
+
+    - name: Check packages
+      ansible.builtin.assert:
+        that:
+          - "'ifupdown2' in ansible_facts.packages"
+          - "'openvswitch-switch' in ansible_facts.packages"
+        quiet: true
+
+    - name: Read SDN state of the pvesh stub
+      ansible.builtin.slurp:
+        src: /var/lib/molecule-pvesh/state.json
+      register: _molecule_sdn_state
+
+    - name: Check SDN zones, VNets and subnets
+      vars:
+        _state: "{{ _molecule_sdn_state.content | b64decode | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - _state.zones.keys() | sort == ['lab', 'servers']
+          - _state.zones.servers.bridge == 'vmbr1'
+          - _state.zones.lab.type == 'simple'
+          - _state.zones.lab.mtu == 1450
+          - _state.vnets.keys() | sort == ['lab1', 'vnet100']
+          - _state.vnets.vnet100.zone == 'servers'
+          - _state.vnets.vnet100.tag == 100
+          - _state.vnets.lab1.vlanaware == 0
+          - _state.subnets.keys() | sort == ['lab-10.10.0.0-24', 'servers-10.0.100.0-24']
+          - _state.subnets['lab-10.10.0.0-24'].snat == 1
+          - >-
+            _state.subnets['lab-10.10.0.0-24']['dhcp-range']
+            == [{'start-address': '10.10.0.100', 'end-address': '10.10.0.200'}]
+        fail_msg: "{{ _state | to_json }}"
+        quiet: true
+
+    - name: Read pvesh stub call log
+      ansible.builtin.slurp:
+        src: /var/lib/molecule-pvesh/calls.log
+      register: _molecule_pvesh_calls
+
+    # Nur der erste Lauf ändert etwas; Idempotenz- und Check-Lauf dürfen nichts anlegen oder anwenden
+    - name: Check SDN configuration was applied exactly once
+      vars:
+        _calls: "{{ (_molecule_pvesh_calls.content | b64decode).splitlines() }}"
+      ansible.builtin.assert:
+        that:
+          - _calls | select('equalto', 'set /cluster/sdn') | list | length == 1
+          - _calls | select('match', 'create ') | list | length == 5
+          - _calls | select('match', 'delete ') | list | length == 1
+        fail_msg: "{{ _calls | join(' | ') }}"
+        quiet: true

@@ -1,57 +1,58 @@
-- name: Remove autologon
+- name: windows | Remove autologon
   community.windows.win_auto_logon:
     state: absent
 
-- name: Change the hostname to {{ inventory_hostname_short }}
+- name: windows | Change the hostname to {{ inventory_hostname_short }}
   ansible.windows.win_hostname:
     name: "{{ inventory_hostname_short }}"
   register: res
 
-- name: Reboot
+- name: windows | Reboot
   ansible.windows.win_reboot:
   when: res.reboot_required
 
-- name: Get network connection profile
+- name: windows | Get network connection profile
   ansible.windows.win_shell: Get-NetConnectionProfile | Select-Object NetworkCategory | ConvertTo-Json
   register: _result_netprofile
 
-- name: Set fact network profile
+- name: windows | Set fact network profile
   ansible.builtin.set_fact:
     windows_netprofile: "{{ _result_netprofile.stdout | from_json }}"
 
-- name: Debug
+- name: windows | Debug
   ansible.builtin.debug:
     msg: "{{ windows_netprofile }}"
 
-- name: Set network connection profile to private
+- name: windows | Set network connection profile to private
   ansible.windows.win_shell: Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private
   when: windows_netprofile.NetworkCategory | int != 2
 
-- name: Set the unicode language to English Great Britain, reboot if required
+- name: windows | Set the unicode language to English Great Britain, reboot if required
   community.windows.win_region:
     unicode_language: en-US
   register: result
 
-- ansible.windows.win_reboot:
+- name: windows | Reboot
+  ansible.windows.win_reboot:
   when: result.restart_required
 
-- name: Windows Server RDP
+- name: windows | Windows Server RDP  # noqa: key-order[task]
   block:
-    - name: features | Managing Remote Desktop Feature
+    - name: windows | Features | Managing Remote Desktop Feature
       ansible.windows.win_feature:
         name: Remote-Desktop-Services
         state: present
       register: _windows_remote_desktop_services_enabled
       when: windows_remote_desktop_enabled
 
-    - name: features | Managing Remote Desktop Feature
+    - name: windows | Features | Managing Remote Desktop Feature
       ansible.windows.win_feature:
         name: Remote-Desktop-Services
         state: absent
       register: _windows_remote_desktop_services_not_enabled
       when: not windows_remote_desktop_enabled
 
-    - name: firewall | Managing Remote Desktop Firewall Settings
+    - name: windows | Firewall | Managing Remote Desktop Firewall Settings
       community.windows.win_firewall_rule:
         action: "{{ item['action'] }}"
         description: "{{ item['description'] | default(omit) }}"
@@ -67,7 +68,7 @@
         state: "{{ item['state'] }}"
       with_items: "{{ windows_remote_desktop_firewall }}"
 
-    - name: reboot | Rebooting Server
+    - name: windows | Reboot | Rebooting Server
       ansible.windows.win_reboot:
         reboot_timeout_sec: 3600
         shutdown_timeout_sec: 3600
@@ -82,26 +83,26 @@
     - ansible_facts.os_product_type is defined
     - ansible_facts.os_product_type == 'server'
 
-- name: Install VMWare Tools
+- name: windows | Install VMWare Tools
   chocolatey.chocolatey.win_chocolatey:
     name: vmware-tools
   when: ansible_facts.virtualization_type | lower == 'vmware'
 
-- name: Disable IPv6 for a specific network adapter
+- name: windows | Disable IPv6 for a specific network adapter
   community.windows.win_net_adapter_feature:
     interface: "{{ item.connection_name }}"
     component_id: ms_tcpip6
     state: disabled
   loop: "{{ ansible_facts.interfaces }}"
 
-- name: Enable NLA
+- name: windows | Enable NLA
   ansible.windows.win_regedit:
     path: HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp
     name: UserAuthentication
     data: 1
     type: dword
 
-- name: Change power plan to high performance
+- name: windows | Change power plan to high performance
   community.windows.win_power_plan:
     guid: "{{ os_basics_windows_power_plan_guid }}"
 
