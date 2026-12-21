@@ -6,8 +6,8 @@
   become: true
   register: _result_ipv6
 
-- name: debian | Apply sysctl changes # noqa: no-handler
-  ansible.builtin.command: sysctl -p
+- name: Apply sysctl changes
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/10-ipv6.conf
   become: true
   changed_when: false
   when: _result_ipv6.changed
