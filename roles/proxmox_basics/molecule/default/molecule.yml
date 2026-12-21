@@ -21,7 +21,7 @@ provisioner:
     host_vars:
       pve9.molecule.test:
         _molecule_proxmox_keyring_url: https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg
-        _molecule_proxmox_keyring_checksum: sha512:90eb7f053a54ba0d57f67838a522151449a02e6db245b2becb3338dd7f812b516ff77f95a2ade433f8d90f183570be7efade93b23211d2091eeb7ef21fdc918a
+        _molecule_proxmox_keyring_checksum: sha512:90eb7f053a54ba0d57f67838a522151449a02e6db245b2becb3338dd7f812b516ff77f95a2ade433f8d90f183570be7efade93b23211d2091eeb7ef21fdc918a # noqa: yaml[line-length]
 verifier:
   name: ansible
 scenario:
